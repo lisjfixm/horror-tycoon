@@ -54,6 +54,12 @@ function getActionBadge(action: GuestAction): {
         color: '#fcd34d',
         icon: <IconTape className="w-3 h-3" />,
       };
+    case 'portal_transit':
+      return {
+        label: '折疊傳送',
+        color: '#22e3a8',
+        icon: <IconBolt className="w-3 h-3" />,
+      };
     default:
       return null;
   }

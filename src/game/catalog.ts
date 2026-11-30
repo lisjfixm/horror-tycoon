@@ -4,7 +4,21 @@ import type {
   MilestoneDef,
   RoomId,
   UpgradeDef,
+  VenueThemeId,
 } from './types';
+
+export const THEME_PORTAL_COLORS: Record<
+  VenueThemeId,
+  { hex: number; css: string; label: string }
+> = {
+  hospital: { hex: 0x22e3a8, css: '#22e3a8', label: '01 廢棄醫院' },
+  manor: { hex: 0xf59e0b, css: '#f59e0b', label: '02 古宅深院' },
+  lab: { hex: 0x38bdf8, css: '#38bdf8', label: '03 地下實驗室' },
+  morgue: { hex: 0x7dd3fc, css: '#7dd3fc', label: '04 停屍間' },
+};
+
+export const RETURN_PORTAL_IDLE_HEX = 0x526175;
+export const ACTIVE_VENUE_THEME: VenueThemeId = 'hospital';
 
 export interface Waypoint {
   x: number;
@@ -18,8 +32,10 @@ export interface Waypoint {
     | 'icu_observe'
     | 'pharmacy_puzzle'
     | 'linen_scare'
+    | 'archive_unlock_check'
     | 'archive_finale'
     | 'hidden_discover'
+    | 'portal_teleport'
     | 'exit';
   dwellBase: number;
   /** Narrow doorway or tight corridor turn: funnel guests tightly along centerline */
@@ -42,8 +58,10 @@ export const ROOM_LABELS: Record<RoomId, string> = {
   ward: '一般病房區',
   icu: '重症 / 隔離房',
   pharmacy: '藥劑室 / 配藥房',
+  archive_passage: '檔案室自動門通道',
   linen: '雜物間 / 布草房',
   archive: '事故檔案室',
+  exit_corridor: '出口折疊長廊',
   hidden: '機密標本室',
 };
 
@@ -52,15 +70,15 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     id: 'overview',
     code: 'OVR',
     label: '全景俯視',
-    position: [-1.2, 29.8, 37.2],
-    target: [-1.0, 0.5, 10.6],
+    position: [1.6, 33.2, 39.2],
+    target: [1.8, 0.4, 9.6],
   },
   {
     id: 'cam_hub',
     code: 'CAM-00',
     label: '總大廳',
-    position: [-2.8, 7.8, 30.2],
-    target: [-3.2, 1.2, 19.0],
+    position: [-3.6, 10.6, 35.6],
+    target: [-3.6, 1.15, 19.9],
   },
   {
     id: 'cam_entry_corridor',
@@ -73,8 +91,8 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     id: 'cam_corridor',
     code: 'CAM-02',
     label: '主走廊',
-    position: [-6.0, 5.6, 10.0],
-    target: [1.5, 1.0, 4.0],
+    position: [1.8, 7.6, 11.4],
+    target: [6.4, 0.9, 3.6],
   },
   {
     id: 'cam_ward_icu',
@@ -94,119 +112,121 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     id: 'cam_linen',
     code: 'CAM-05',
     label: '布草房',
-    position: [15.0, 6.4, 10.2],
-    target: [10.8, 0.9, 5.0],
+    position: [15.4, 7.2, 11.0],
+    target: [11.2, 0.9, 4.4],
   },
   {
     id: 'cam_archive',
     code: 'CAM-06',
     label: '事故檔案室',
-    position: [15.4, 6.6, 3.8],
-    target: [11.0, 0.9, -2.2],
+    position: [15.4, 10.6, 10.6],
+    target: [13.1, 0.9, -1.6],
   },
 ];
 
 /**
- * Primary tour route through 總大廳（空間折疊節點）→ 醫院長廊接入段 → 第一館：廢棄醫院
- * Layout coordinates:
- * - Central Hub Lobby: X [-13.5, 6.5], Z [17, 25]
- * - Hospital Transition Corridor: X [-10.4, -7.6], Z [8, 17]
- * - Hospital Interior Entry (Triage): X [-12, -6], Z [2, 8]
- * - Main Corridor: X [-6, 8], Z [2, 6]
- * - General Ward: X [-6, 2], Z [-6, 2]
- * - ICU Room: X [2, 8], Z [-6, 2]
- * - Pharmacy (mandatory puzzle): X [-12, -6], Z [-6, 2]
- * - Linen Room (optional side room): X [8, 14], Z [2, 8]
- * - Archive Room (finale): X [8, 14], Z [-6, 2]
- * - Hidden Specimen Room (special): X [-12, -6], Z [-10, -6]
+ * Strictly linear one-way tour route (ZERO backtracking!):
+ * 總大廳 -> 入口門 01 -> 彎折入口長廊 -> 門廳 -> 藥劑室(解謎+可選標本室)
+ * -> [自動門 #1] -> 一般病房 -> 重症/隔離房 -> 主走廊(輪椅驚嚇)
+ * -> 檔案室通道(+可選布草房) -> [檔案室自動感應門 #2，完成探索解鎖]
+ * -> 事故檔案室(結局) -> 彎折出口長廊 -> 醫院出口傳送門
+ * -> [空間折疊傳送] -> 總大廳最左側回返傳送門(預先同步變色) -> 離場
  */
 export function buildTourWaypoints(
   linenUnlocked: boolean,
   hiddenRoomUnlocked: boolean,
 ): Waypoint[] {
   const pts: Waypoint[] = [
-    // 0. Central Hub Lobby registration & visitor pass pickup (south of hub desk, north of queue stanchions)
-    { x: -3.2, z: 22.25, room: 'hub', actionHint: 'register', dwellBase: 1.8 },
-    // 1. Walk cleanly around West side of Hub Desk toward Hospital Spatial-Folding Portal
-    { x: -6.6, z: 22.0, room: 'hub', actionHint: 'walk', dwellBase: 0.12 },
-    { x: -9.0, z: 18.6, room: 'hub', actionHint: 'walk', dwellBase: 0.15 },
-    { x: -9.0, z: 17.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    // 2. Traverse Bent Sightline-Blocking Hospital Transition Corridor (C-bend around central baffle)
-    { x: -9.0, z: 15.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.1, doorway: true },
-    { x: -5.25, z: 15.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.1, doorway: true },
-    { x: -5.25, z: 11.0, room: 'entry_corridor', actionHint: 'inspect', dwellBase: 1.1, doorway: true },
-    { x: -9.0, z: 11.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.1, doorway: true },
-    { x: -9.0, z: 8.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.1, doorway: true },
-    // 3. Step through corridor seam into Abandoned Hospital Triage Lobby
-    { x: -8.8, z: 4.4, room: 'lobby', actionHint: 'walk', dwellBase: 0.25 },
-    // 4. Pass through Triage <-> Main Corridor doorway (X = -6.0, Z = 2.8..5.2)
-    { x: -6.0, z: 4.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: -2.0, z: 4.0, room: 'corridor', actionHint: 'scare_corridor', dwellBase: 1.6 },
-    // 5. Enter & exit General Ward through Ward doorway (Z = 2.0, X = -3.2..-0.8)
-    { x: -2.0, z: 2.0, room: 'ward', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: -2.0, z: -0.2, room: 'ward', actionHint: 'inspect', dwellBase: 1.8 },
-    { x: -2.0, z: 2.0, room: 'ward', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: -2.0, z: 3.6, room: 'corridor', actionHint: 'walk', dwellBase: 0.1 },
-    // 6. Walk east along Main Corridor and enter/exit ICU via ICU doorway (Z = 2.0, X = 3.0..4.5)
-    { x: 3.75, z: 3.6, room: 'corridor', actionHint: 'walk', dwellBase: 0.1, doorway: true },
-    { x: 3.75, z: 2.0, room: 'icu', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: 4.4, z: -0.3, room: 'icu', actionHint: 'icu_observe', dwellBase: 1.9 },
-    { x: 3.75, z: 2.0, room: 'icu', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: 3.75, z: 3.6, room: 'corridor', actionHint: 'walk', dwellBase: 0.1, doorway: true },
-    // 7. Return west along Main Corridor -> Triage -> Pharmacy doorway (Z = 2.0, X = -10.0..-7.6)
-    { x: -4.5, z: 4.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.1 },
-    { x: -6.0, z: 4.0, room: 'lobby', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: -8.8, z: 4.0, room: 'lobby', actionHint: 'walk', dwellBase: 0.1 },
-    { x: -8.8, z: 2.0, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: -8.8, z: -1.2, room: 'pharmacy', actionHint: 'pharmacy_puzzle', dwellBase: 4.2 },
+    // 0. Central Hub Lobby registration & visitor pass pickup
+    { x: -3.2, z: 22.25, room: 'hub', actionHint: 'register', dwellBase: 1.7 },
+    // 1. Walk cleanly around West side of Hub Desk toward Hospital Entrance Portal 01
+    { x: -6.6, z: 22.0, room: 'hub', actionHint: 'walk', dwellBase: 0.1 },
+    { x: -9.0, z: 18.6, room: 'hub', actionHint: 'walk', dwellBase: 0.12 },
+    { x: -9.0, z: 17.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+
+    // 2. Traverse Bent Sightline-Blocking Entry Corridor (C-bend around baffle)
+    { x: -9.0, z: 15.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: -5.25, z: 15.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: -5.25, z: 11.0, room: 'entry_corridor', actionHint: 'inspect', dwellBase: 0.95, doorway: true },
+    { x: -9.0, z: 11.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: -9.0, z: 8.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+
+    // 3. Hospital Entry Triage -> strictly North into Pharmacy (East wall sealed solid!)
+    { x: -8.8, z: 4.5, room: 'lobby', actionHint: 'walk', dwellBase: 0.2 },
+    { x: -8.8, z: 2.0, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+
+    // 4. Pharmacy (Task 1: Mandatory 2-stage puzzle)
+    { x: -8.8, z: -1.1, room: 'pharmacy', actionHint: 'pharmacy_puzzle', dwellBase: 3.8 },
   ];
 
-  // Optional Special Hidden Room off the back of Pharmacy (walk around east side of Pharmacy Counter)
+  // Optional Special Hidden Specimen Room alcove right behind Pharmacy
   if (hiddenRoomUnlocked) {
     pts.push(
-      { x: -7.5, z: -1.4, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: -7.5, z: -4.8, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: -9.0, z: -4.8, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: -9.0, z: -6.0, room: 'hidden', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: -9.0, z: -7.4, room: 'hidden', actionHint: 'hidden_discover', dwellBase: 2.0 },
-      { x: -9.0, z: -6.0, room: 'hidden', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: -9.0, z: -4.8, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: -7.5, z: -4.8, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: -7.5, z: -1.4, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: -8.8, z: -1.2, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08 },
+      { x: -7.4, z: -1.1, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: -7.4, z: -4.8, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: -9.0, z: -4.8, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: -9.0, z: -6.0, room: 'hidden', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: -9.0, z: -7.4, room: 'hidden', actionHint: 'hidden_discover', dwellBase: 1.8 },
+      { x: -9.0, z: -6.0, room: 'hidden', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: -9.0, z: -4.8, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: -7.4, z: -4.8, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: -7.4, z: -1.1, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.06, doorway: true },
     );
   }
 
-  // Exit Pharmacy -> Triage -> East Main Corridor
+  // 5. Auto-Door #1 (X = -6.0, Z = -1.1) -> General Ward (strict West->East walk past 3 beds!)
   pts.push(
-    { x: -8.8, z: 2.0, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: -8.8, z: 4.0, room: 'lobby', actionHint: 'walk', dwellBase: 0.1 },
-    { x: -6.0, z: 4.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: 3.75, z: 4.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.12 },
+    { x: -6.0, z: -1.1, room: 'ward', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: -3.4, z: -1.1, room: 'ward', actionHint: 'inspect', dwellBase: 1.4 },
+    { x: 0.2, z: -1.1, room: 'ward', actionHint: 'walk', dwellBase: 0.08 },
+
+    // 6. General Ward -> ICU doorway (X = 2.0, Z = -1.1)
+    { x: 2.0, z: -1.1, room: 'icu', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+    { x: 4.1, z: -1.1, room: 'icu', actionHint: 'icu_observe', dwellBase: 1.65 },
+
+    // 7. ICU -> South exit doorway (X = 3.75, Z = 2.0) -> Main Corridor (strict East forward!)
+    { x: 3.75, z: 2.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+    { x: 3.75, z: 4.2, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 5.5, z: 4.2, room: 'corridor', actionHint: 'scare_corridor', dwellBase: 1.4 },
+
+    // 8. Main Corridor -> Archive Access Passage (X = 8.0, Z = 4.3)
+    { x: 8.0, z: 4.3, room: 'archive_passage', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+    { x: 9.15, z: 4.3, room: 'archive_passage', actionHint: 'walk', dwellBase: 0.06, doorway: true },
   );
 
-  // Optional Side Room: Linen & Storage narrow aisle (enter/exit via X = 8.0, Z = 3.3..5.6)
+  // Optional Side Room: Linen Room alcove off East side of Archive Passage (X = 10.4, Z = 3.2..5.8)
   if (linenUnlocked) {
     pts.push(
-      { x: 6.8, z: 4.45, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: 8.0, z: 4.45, room: 'linen', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: 11.0, z: 4.8, room: 'linen', actionHint: 'linen_scare', dwellBase: 2.0, doorway: true },
-      { x: 8.0, z: 4.45, room: 'linen', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: 6.8, z: 4.45, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-      { x: 3.75, z: 3.6, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: 10.4, z: 4.6, room: 'linen', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: 11.9, z: 5.1, room: 'linen', actionHint: 'linen_scare', dwellBase: 1.75, doorway: true },
+      { x: 11.9, z: 3.7, room: 'linen', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: 10.4, z: 3.7, room: 'archive_passage', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+      { x: 9.15, z: 3.7, room: 'archive_passage', actionHint: 'walk', dwellBase: 0.06, doorway: true },
     );
   }
 
-  // Finale: Accident Archive Room via ICU doorway (3.75, 2.0) -> ICU <-> Archive doorway (8.0, -0.25)
+  // 9. Archive Passage Auto-Opening Security Door #2 (X = 9.15, Z = 2.0) — unlocks after all prior tasks & exploration!
   pts.push(
-    { x: 3.75, z: 2.0, room: 'icu', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: 5.4, z: 0.25, room: 'icu', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: 8.0, z: -0.25, room: 'archive', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: 10.6, z: -0.45, room: 'archive', actionHint: 'archive_finale', dwellBase: 3.4 },
-    // Exit via East lane clearing Archive Desk & rear cabinets out through rear exit (X = 14.0, Z = -5.6..-3.0)
-    { x: 12.6, z: -0.6, room: 'archive', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: 12.6, z: -4.3, room: 'archive', actionHint: 'walk', dwellBase: 0.08, doorway: true },
-    { x: 14.1, z: -4.3, room: 'archive', actionHint: 'exit', dwellBase: 0.4, doorway: true },
+    { x: 9.15, z: 2.85, room: 'archive_passage', actionHint: 'archive_unlock_check', dwellBase: 0.45, doorway: true },
+    { x: 9.15, z: 2.0, room: 'archive', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+
+    // 10. Accident Archive Room Finale
+    { x: 9.25, z: -0.25, room: 'archive', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 10.8, z: -0.5, room: 'archive', actionHint: 'archive_finale', dwellBase: 3.2 },
+    { x: 12.6, z: -0.5, room: 'archive', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+    { x: 12.6, z: -4.2, room: 'archive', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+
+    // 11. Archive Rear Exit -> Bent U-Bend Exit Corridor -> Hospital Exit Portal (15.25, -1.65)
+    { x: 14.0, z: -4.2, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.06, doorway: true },
+    { x: 17.65, z: -4.2, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 17.65, z: 0.25, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 15.25, z: 0.25, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 15.25, z: -1.65, room: 'exit_corridor', actionHint: 'portal_teleport', dwellBase: 0.45, doorway: true },
+
+    // 12. Emerge from Color-Matched Far-Left Hub Return Portal (-12.55, 21.0) -> Walk out of Hub
+    { x: -10.2, z: 21.6, room: 'hub', actionHint: 'walk', dwellBase: 0.08 },
+    { x: -6.2, z: 23.0, room: 'hub', actionHint: 'walk', dwellBase: 0.08 },
+    { x: -3.2, z: 24.4, room: 'hub', actionHint: 'exit', dwellBase: 0.25, doorway: true },
   );
 
   return pts;

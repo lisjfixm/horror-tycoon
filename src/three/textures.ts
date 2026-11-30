@@ -18,7 +18,21 @@ export interface HospitalTextureSet {
   portalHospitalSignMap: THREE.CanvasTexture;
   portalManorSignMap: THREE.CanvasTexture;
   portalLabSignMap: THREE.CanvasTexture;
+  portalMorgueSignMap: THREE.CanvasTexture;
   corridorWardSignMap: THREE.CanvasTexture;
+  wardPlaque101Map: THREE.CanvasTexture;
+  wardPlaqueIcuMap: THREE.CanvasTexture;
+  hiddenSignMap: THREE.CanvasTexture;
+  fadedPosterMap: THREE.CanvasTexture;
+  hazardStripeMap: THREE.CanvasTexture;
+  archiveGateSignMap: THREE.CanvasTexture;
+  exitCorridorSignMap: THREE.CanvasTexture;
+  exitPortalSignMap: THREE.CanvasTexture;
+  hubReturnPortalSignMap: THREE.CanvasTexture;
+  westWingSealedMap: THREE.CanvasTexture;
+  corridorArrowMap: THREE.CanvasTexture;
+  souvenirSignMap: THREE.CanvasTexture;
+  vipCharterSignMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   fogSpriteMap: THREE.CanvasTexture;
   ecgCanvas: HTMLCanvasElement;
@@ -305,17 +319,38 @@ function createContactShadowTexture(): THREE.CanvasTexture {
 }
 
 function createFogSpriteTexture(): THREE.CanvasTexture {
-  const size = 128;
+  const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 6, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(175, 208, 196, 0.42)');
-  grad.addColorStop(0.5, 'rgba(148, 182, 170, 0.18)');
-  grad.addColorStop(1, 'rgba(120, 150, 140, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
+  ctx.clearRect(0, 0, size, size);
+
+  // High-contrast organic swirling white dry-ice mist cluster with clear transparent margin
+  const lobes: [number, number, number, number][] = [
+    [128, 128, 72, 0.88],
+    [92, 118, 56, 0.76],
+    [164, 124, 58, 0.74],
+    [122, 92, 50, 0.68],
+    [142, 158, 54, 0.72],
+    [74, 140, 38, 0.52],
+    [182, 146, 36, 0.48],
+    [106, 158, 42, 0.58],
+    [154, 96, 38, 0.54],
+  ];
+
+  for (const [cx, cy, r, peak] of lobes) {
+    const grad = ctx.createRadialGradient(cx, cy, r * 0.06, cx, cy, r);
+    grad.addColorStop(0, `rgba(255, 255, 255, ${peak})`);
+    grad.addColorStop(0.42, `rgba(242, 250, 255, ${(peak * 0.68).toFixed(2)})`);
+    grad.addColorStop(0.76, `rgba(224, 240, 248, ${(peak * 0.22).toFixed(2)})`);
+    grad.addColorStop(1, 'rgba(215, 236, 246, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
@@ -460,7 +495,7 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
     '#1b2321',
     '#7c948b',
     '驚魂館 ‧ 空間折疊總大廳',
-    '01 廢棄醫院（開放） · 02 古宅深院 · 03 地下實驗室',
+    '01 廢棄醫院（開放）· 02 古宅深院 · 03 地下實驗室 · 04 停屍間',
     '#e8f0ec',
   );
   const portalHospitalSignMap = createSignTexture(
@@ -474,27 +509,170 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
   const portalManorSignMap = createSignTexture(
     maxAniso,
     '#291f14',
-    '#b47c2a',
+    '#d99b38',
     '02 古宅深院',
-    '空間折疊封鎖 · 待現金與口碑解鎖',
+    '暖燭深檀 · 木板封鎖待解鎖',
     '#f6c978',
   );
   const portalLabSignMap = createSignTexture(
     maxAniso,
-    '#1b1e29',
-    '#6085a8',
+    '#161d29',
+    '#5ca4d6',
     '03 地下實驗室',
-    '空間折疊封鎖 · 高階主題預留',
+    '高壓氣閘 · 鋼板封鎖預留',
     '#9ec5e8',
+  );
+  const portalMorgueSignMap = createSignTexture(
+    maxAniso,
+    '#0f1c24',
+    '#7dd3fc',
+    '04 停屍間',
+    '高壓低溫翼 · 冰藍暗封槽位',
+    '#bae6fd',
   );
   const corridorWardSignMap = createSignTexture(
     maxAniso,
     '#122922',
     '#4d8f78',
-    '→ 醫院長廊轉角',
-    '沿折線通道前行 ‧ 進入廢棄醫院本館',
+    '→ 病房區 ‧ 折線長廊',
+    '沿轉角前行 ‧ 進入廢棄醫院本館',
     '#b5e6d3',
   );
+  const wardPlaque101Map = createSignTexture(
+    maxAniso,
+    '#162924',
+    '#528576',
+    'WARD 101–103',
+    '一般住院病房 ‧ 禁止喧嘩',
+    '#d6ebe3',
+  );
+  const wardPlaqueIcuMap = createSignTexture(
+    maxAniso,
+    '#15252b',
+    '#4ea8b8',
+    'ICU 隔離重症室',
+    '負壓監護 ‧ 觀察窗內勿敲打',
+    '#9be5f0',
+  );
+  const hiddenSignMap = createSignTexture(
+    maxAniso,
+    '#1b1a1e',
+    '#728c83',
+    '機密標本室',
+    '失蹤病患封存紀錄 · 禁止擅入',
+    '#a7dfd0',
+  );
+  const fadedPosterMap = createSignTexture(
+    maxAniso,
+    '#2d2c25',
+    '#746c56',
+    '空間折疊入場須知',
+    '請於櫃台領取參觀證 ‧ 切勿跨越封鎖線',
+    '#e4d8b4',
+  );
+  const archiveGateSignMap = createSignTexture(
+    maxAniso,
+    '#1c1b18',
+    '#a3843c',
+    '檔案室自動感應門',
+    '完成全區探索與解謎後自動解鎖',
+    '#f4d68c',
+  );
+  const exitCorridorSignMap = createSignTexture(
+    maxAniso,
+    '#102420',
+    '#22e3a8',
+    '出口折疊長廊 ↓',
+    '單向通往醫院出口傳送門',
+    '#9ef7dc',
+  );
+  const exitPortalSignMap = createSignTexture(
+    maxAniso,
+    '#0d231e',
+    '#22e3a8',
+    '醫院出口傳送門',
+    '空間折疊通道 ‧ 返回總大廳',
+    '#a6fce2',
+  );
+  const hubReturnPortalSignMap = createSignTexture(
+    maxAniso,
+    '#151c26',
+    '#7f96b2',
+    '回返傳送門',
+    '各主題館出口空間折疊匯流點',
+    '#dbeafe',
+  );
+  const westWingSealedMap = createSignTexture(
+    maxAniso,
+    '#2b1b18',
+    '#a84832',
+    '西翼坍塌封閉',
+    '禁止通行 ‧ 請沿單向動線前進',
+    '#f5c0ad',
+  );
+  const souvenirSignMap = createSignTexture(
+    maxAniso,
+    '#241d15',
+    '#d99b38',
+    '驚魂館周邊販賣台',
+    '紀念參觀證 ‧ 壓驚熱飲販售中',
+    '#fde68a',
+  );
+  const vipCharterSignMap = createSignTexture(
+    maxAniso,
+    '#2a1418',
+    '#d4a84f',
+    'VIP 夜間包場通道',
+    '團體專屬預約 ‧ 紀念錄音體驗',
+    '#fef08a',
+  );
+
+  // Glowing green reflective directional arrow decal for guide_corridor_signs upgrade
+  const arrowCanvas = document.createElement('canvas');
+  arrowCanvas.width = 256;
+  arrowCanvas.height = 256;
+  const aCtx = arrowCanvas.getContext('2d')!;
+  aCtx.clearRect(0, 0, 256, 256);
+  aCtx.fillStyle = 'rgba(14, 38, 30, 0.82)';
+  aCtx.beginPath();
+  aCtx.roundRect(18, 18, 220, 220, 24);
+  aCtx.fill();
+  aCtx.strokeStyle = '#34d399';
+  aCtx.lineWidth = 8;
+  aCtx.stroke();
+  aCtx.fillStyle = '#6ee7b7';
+  aCtx.beginPath();
+  aCtx.moveTo(128, 44);
+  aCtx.lineTo(204, 134);
+  aCtx.lineTo(156, 134);
+  aCtx.lineTo(156, 212);
+  aCtx.lineTo(100, 212);
+  aCtx.lineTo(100, 134);
+  aCtx.lineTo(52, 134);
+  aCtx.closePath();
+  aCtx.fill();
+  const corridorArrowMap = configureTexture(new THREE.CanvasTexture(arrowCanvas), maxAniso, true, 1, 1);
+
+  // Yellow-black industrial hazard stripe floor decal for Lab Portal 3
+  const hazCanvas = document.createElement('canvas');
+  hazCanvas.width = 512;
+  hazCanvas.height = 128;
+  const hzCtx = hazCanvas.getContext('2d')!;
+  hzCtx.fillStyle = '#1d1f21';
+  hzCtx.fillRect(0, 0, 512, 128);
+  hzCtx.fillStyle = '#c4962b';
+  for (let sx = -128; sx < 640; sx += 64) {
+    hzCtx.beginPath();
+    hzCtx.moveTo(sx, 128);
+    hzCtx.lineTo(sx + 30, 128);
+    hzCtx.lineTo(sx + 78, 0);
+    hzCtx.lineTo(sx + 48, 0);
+    hzCtx.closePath();
+    hzCtx.fill();
+  }
+  hzCtx.fillStyle = 'rgba(12, 14, 15, 0.36)';
+  hzCtx.fillRect(0, 0, 512, 128);
+  const hazardStripeMap = configureTexture(new THREE.CanvasTexture(hazCanvas), maxAniso, true, 1, 1);
 
   const contactShadowMap = createContactShadowTexture();
   const fogSpriteMap = createFogSpriteTexture();
@@ -524,7 +702,21 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
     portalHospitalSignMap,
     portalManorSignMap,
     portalLabSignMap,
+    portalMorgueSignMap,
     corridorWardSignMap,
+    wardPlaque101Map,
+    wardPlaqueIcuMap,
+    hiddenSignMap,
+    fadedPosterMap,
+    hazardStripeMap,
+    archiveGateSignMap,
+    exitCorridorSignMap,
+    exitPortalSignMap,
+    hubReturnPortalSignMap,
+    westWingSealedMap,
+    corridorArrowMap,
+    souvenirSignMap,
+    vipCharterSignMap,
     contactShadowMap,
     fogSpriteMap,
     ecgCanvas,
@@ -548,7 +740,21 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
       portalHospitalSignMap.dispose();
       portalManorSignMap.dispose();
       portalLabSignMap.dispose();
+      portalMorgueSignMap.dispose();
       corridorWardSignMap.dispose();
+      wardPlaque101Map.dispose();
+      wardPlaqueIcuMap.dispose();
+      hiddenSignMap.dispose();
+      fadedPosterMap.dispose();
+      hazardStripeMap.dispose();
+      archiveGateSignMap.dispose();
+      exitCorridorSignMap.dispose();
+      exitPortalSignMap.dispose();
+      hubReturnPortalSignMap.dispose();
+      westWingSealedMap.dispose();
+      corridorArrowMap.dispose();
+      souvenirSignMap.dispose();
+      vipCharterSignMap.dispose();
       contactShadowMap.dispose();
       fogSpriteMap.dispose();
       ecgTexture.dispose();

@@ -8,6 +8,8 @@ export type VenueStatus =
 
 export type BalanceState = '剛好' | '太嚇' | '太卡';
 
+export type VenueThemeId = 'hospital' | 'manor' | 'lab' | 'morgue';
+
 export type RoomId =
   | 'hub'
   | 'entry_corridor'
@@ -16,8 +18,10 @@ export type RoomId =
   | 'ward'
   | 'icu'
   | 'pharmacy'
+  | 'archive_passage'
   | 'linen'
   | 'archive'
+  | 'exit_corridor'
   | 'hidden';
 
 export type CameraPresetId =
@@ -81,6 +85,7 @@ export type GuestAction =
   | 'photographing'
   | 'stuck'
   | 'listening'
+  | 'portal_transit'
   | 'evacuating'
   | 'exited';
 
@@ -108,6 +113,7 @@ export interface GuestState {
   hasFlashlight: boolean;
   flashPulse: number; // >0 briefly when photographing
   currentRoom: RoomId;
+  justTeleported?: boolean; // True on the single tick a guest teleports between exit & hub return portals
   exited: boolean;
 }
 
@@ -120,6 +126,15 @@ export interface PropTriggerState {
   pharmacyVialSlide: number;   // 0..1
   pharmacyCabinetOpen: number; // 0..1
   pharmacyStage: 0 | 1 | 2;    // 0: start, 1: code matched, 2: tray sorted (door open)
+  pharmacyDoorUnlocked: boolean; // Auto-opens after Pharmacy puzzle completed
+  pharmacyDoorOpen: number;      // 0..1 sliding leaf progress
+  archiveDoorUnlocked: boolean;  // Unlocks only after prior tasks & exploration complete
+  archiveDoorOpen: number;       // 0..1 sliding leaf progress
+  archiveExitWallUnlocked: boolean; // Secret wall-door at Exit Corridor entrance — unlocks after Archive finale completes
+  archiveExitWallOpen: number;   // 0..1 concealed wall-panel slide progress
+  returnPortalTheme: VenueThemeId | null; // Active venue color matched by Hub Left Return Portal
+  returnPortalCharge: number;    // 0..1 glow intensity ramp before/during guest emergence
+  exitPortalPulse: number;       // 0..1 glow intensity at Hospital Exit Portal
   linenPopupHeight: number;    // 0..1
   linenPopupTimer: number;
   archiveTapePlaying: boolean;

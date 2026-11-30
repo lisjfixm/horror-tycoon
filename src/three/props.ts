@@ -380,8 +380,11 @@ export function buildIvStand(mats: SharedMaterials): THREE.Group {
   return g;
 }
 
-/** Composite 9-part Reception Desk with glass teller partition, ledger, warm lamp & rotary phone */
-export function buildReceptionDesk(mats: SharedMaterials): THREE.Group {
+/** Composite 14-part Reception Desk / Nurse Station with glass teller partition, ledger, key rack, visitor pass hooks, inkwell, sticky notes & rotary phone */
+export function buildReceptionDesk(
+  mats: SharedMaterials,
+  isNurseStation = false,
+): THREE.Group {
   const g = new THREE.Group();
 
   // Main wooden L-counter
@@ -411,11 +414,32 @@ export function buildReceptionDesk(mats: SharedMaterials): THREE.Group {
   glassPane.renderOrder = 3;
   g.add(glassPane);
 
-  // Open registration ledger + pen
+  // Open registration ledger + pen + inkwell
   const ledger = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 0.32), mats.paperSheet);
   ledger.position.set(-0.35, 1.12, 0.08);
   ledger.rotation.y = -0.1;
   g.add(ledger);
+
+  const inkwell = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.065, 8), mats.darkSteel);
+  inkwell.position.set(-0.04, 1.13, 0.04);
+  g.add(inkwell);
+
+  const stickyNote = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.014, 0.11), mats.lampShadeWarm);
+  stickyNote.position.set(-0.68, 1.107, 0.15);
+  stickyNote.rotation.y = 0.22;
+  g.add(stickyNote);
+
+  // Visitor pass hook rack / key board standing on east counter edge
+  const passBoard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.04), mats.darkWood);
+  passBoard.position.set(0.36, 1.27, -0.22);
+  passBoard.rotation.y = -0.18;
+  g.add(passBoard);
+  for (let p = 0; p < 4; p++) {
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.015), mats.paperSheet);
+    badge.position.set(0.24 + p * 0.085, 1.28, -0.19);
+    badge.rotation.y = -0.18;
+    g.add(badge);
+  }
 
   // Vintage desk lamp (warm glow)
   const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.04, 12), mats.rustMetal);
@@ -435,6 +459,39 @@ export function buildReceptionDesk(mats: SharedMaterials): THREE.Group {
   const phoneBody = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.2), mats.darkSteel);
   phoneBody.position.set(-0.98, 1.15, -0.1);
   g.add(phoneBody);
+  const handset = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.22, 8), mats.darkSteel);
+  handset.rotation.z = Math.PI / 2;
+  handset.position.set(-0.98, 1.22, -0.1);
+  g.add(handset);
+
+  if (isNurseStation) {
+    // 1980s Nurse Station CRT triage monitor + call-button box + abandoned white nurse cap
+    const crtBox = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.34, 0.32), mats.darkSteel);
+    crtBox.position.set(-0.78, 1.27, -0.18);
+    crtBox.rotation.y = 0.28;
+    g.add(crtBox);
+    const crtGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.28, 0.21),
+      new THREE.MeshBasicMaterial({ color: 0x3b8f74 }),
+    );
+    crtGlow.position.set(-0.73, 1.28, -0.01);
+    crtGlow.rotation.y = 0.28;
+    g.add(crtGlow);
+
+    // Call button panel with red indicator
+    const callPanel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.16), mats.chromeMetal);
+    callPanel.position.set(0.05, 1.13, 0.14);
+    g.add(callPanel);
+    const callDot = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), mats.redEmissive);
+    callDot.position.set(0.11, 1.17, 0.14);
+    g.add(callDot);
+
+    // Abandoned starched white nurse cap on counter corner
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.1, 4), mats.mattressWhite);
+    cap.position.set(1.16, 1.15, 0.08);
+    cap.rotation.y = 0.45;
+    g.add(cap);
+  }
 
   return g;
 }
@@ -483,11 +540,12 @@ export function buildMedicineShelf(mats: SharedMaterials): THREE.Group {
   return g;
 }
 
-/** Composite 8-part Pharmacy Prescription Counter with brass scale, sorting tray & animated sliding vial */
+/** Composite 13-part Pharmacy Prescription Counter with brass scale, sorting tray, prescription rack, gauze boxes, old ledger, guide strip & animated sliding vial */
 export function buildPharmacyCounter(mats: SharedMaterials): {
   group: THREE.Group;
   slidingVial: THREE.Mesh;
   ajarDrawer: THREE.Mesh;
+  guideMat: THREE.MeshStandardMaterial;
 } {
   const g = new THREE.Group();
 
@@ -500,15 +558,50 @@ export function buildPharmacyCounter(mats: SharedMaterials): {
   top.position.set(0, 0.945, 0);
   g.add(top);
 
-  // Slightly ajar prescription drawer (animated subtly)
+  // Slightly ajar prescription drawer (animated subtly) with numbered label plate
   const ajarDrawer = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.48), mats.darkWood);
   ajarDrawer.position.set(-0.55, 0.72, 0.22);
   g.add(ajarDrawer);
 
-  // Sorting tray for 2-stage puzzle
+  // Sorting tray for 2-stage puzzle + faint guide glow indicator strip
   const tray = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.04, 0.38), mats.chromeMetal);
   tray.position.set(0.15, 0.99, 0.02);
   g.add(tray);
+
+  const guideMat = new THREE.MeshStandardMaterial({
+    color: 0x34d399,
+    emissive: 0x34d399,
+    emissiveIntensity: 0.35,
+    roughness: 0.3,
+  });
+  const guideStrip = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.015, 0.03), guideMat);
+  guideStrip.position.set(0.15, 1.015, 0.2);
+  g.add(guideStrip);
+
+  // Upright prescription clip rack + stacked gauze boxes + old ledger
+  const rackBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.14), mats.darkSteel);
+  rackBase.position.set(-0.18, 0.985, -0.24);
+  g.add(rackBase);
+  for (let s = 0; s < 3; s++) {
+    const slip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.015), mats.paperSheet);
+    slip.position.set(-0.3 + s * 0.12, 1.06, -0.24);
+    slip.rotation.x = -0.14;
+    g.add(slip);
+  }
+
+  const gauzeBox1 = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.18), mats.mattressWhite);
+  gauzeBox1.position.set(0.95, 1.03, 0.16);
+  gauzeBox1.rotation.y = -0.12;
+  g.add(gauzeBox1);
+  const gauzeBox2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, 0.16), mats.linenCloth);
+  gauzeBox2.position.set(0.94, 1.135, 0.14);
+  gauzeBox2.rotation.y = 0.18;
+  g.add(gauzeBox2);
+
+  const oldLedger = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.24), mats.darkWood);
+  oldLedger.position.set(-0.98, 0.995, 0.14);
+  oldLedger.rotation.y = 0.2;
+  g.add(oldLedger);
 
   // Brass balance scale (base + pillar + beam)
   const scaleBase = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.04, 10), mats.rustMetal);
@@ -521,17 +614,20 @@ export function buildPharmacyCounter(mats: SharedMaterials): {
   scaleBeam.position.set(-0.68, 1.26, -0.08);
   g.add(scaleBeam);
 
-  // Mortar & pestle
+  // Mortar & pestle + dropper bottle
   const mortar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.05, 0.09, 10), mats.mattressWhite);
   mortar.position.set(0.75, 1.01, -0.12);
   g.add(mortar);
+  const dropper = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.028, 0.11, 8), mats.amberGlass);
+  dropper.position.set(0.56, 1.025, -0.18);
+  g.add(dropper);
 
   // Low-intensity animated sliding amber vial
   const slidingVial = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.13, 10), mats.amberGlass);
   slidingVial.position.set(0.55, 1.035, 0.14);
   g.add(slidingVial);
 
-  return { group: g, slidingVial, ajarDrawer };
+  return { group: g, slidingVial, ajarDrawer, guideMat };
 }
 
 /** Composite 6-part Linen Cart packed with folded hospital sheets */
@@ -678,11 +774,28 @@ export function buildArchiveDeskWithRecorder(mats: SharedMaterials): {
   reelRight.position.set(0.06, 0.97, -0.02);
   g.add(reelRight);
 
-  // Stacked case dossiers
+  // Stacked case dossiers, vintage sepia photographs, spare magnetic reel & heavy ashtray
   const dossier = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.24), mats.paperSheet);
   dossier.position.set(-0.62, 0.855, 0.14);
   dossier.rotation.y = 0.18;
   g.add(dossier);
+
+  const photo1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.008, 0.12), mats.linenCloth);
+  photo1.position.set(-0.48, 0.82, -0.22);
+  photo1.rotation.y = -0.35;
+  g.add(photo1);
+  const photo2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.008, 0.11), mats.paperSheet);
+  photo2.position.set(-0.34, 0.822, -0.26);
+  photo2.rotation.y = 0.28;
+  g.add(photo2);
+
+  const spareReel = new THREE.Mesh(reelGeo, mats.darkSteel);
+  spareReel.position.set(0.32, 0.83, 0.25);
+  g.add(spareReel);
+
+  const ashtray = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.058, 0.028, 8), mats.clearGlass);
+  ashtray.position.set(0.64, 0.83, 0.22);
+  g.add(ashtray);
 
   // Warm Banker's Desk Lamp (signature warm contrast in Archive Room)
   const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.04, 12), mats.rustMetal);
@@ -890,51 +1003,65 @@ export interface SpatialPortalOptions {
   accentHex: number;
   signTexture: THREE.CanvasTexture;
   locked: boolean;
+  themeVariant: 'hospital' | 'manor' | 'lab' | 'morgue';
   secondaryAccentHex?: number;
+  hazardStripeMap?: THREE.CanvasTexture;
 }
 
 /**
- * Composite 11-part Spatial-Folding Theme Entrance Portal Door:
- * Heavy weathered architectural doorframe + subtly bent spatial-folding wall ribs +
- * iridescent chromatic dispersion seam + header sign + side bin/rack + optional locked barricade.
+ * Composite 12+ part Spatial-Folding Theme Entrance Portal Door (v0.4):
+ * Supports all 4 distinct theme variants:
+ * - hospital (open cold green, bent steel ribs, waste bin)
+ * - manor (warm amber candlelight bleed through cracks, aged wood ribs & diagonal planks)
+ * - lab (sealed ribbed steel door, steel-blue rim, animated blinking red beacon, floor hazard stripe)
+ * - morgue (dark icy-blue steel seal plate + heavy latch bar + cold frost threshold strip)
  */
 export function buildSpatialFoldPortal(
   mats: SharedMaterials,
   opts: SpatialPortalOptions,
-): { group: THREE.Group; seamMat: THREE.ShaderMaterial } {
+): {
+  group: THREE.Group;
+  seamMat: THREE.ShaderMaterial;
+  beaconMat?: THREE.MeshStandardMaterial;
+} {
   const g = new THREE.Group();
   const seamMat = createSpatialSeamMaterial(opts.accentHex);
+  const isManor = opts.themeVariant === 'manor';
+  const isLab = opts.themeVariant === 'lab';
+  const isMorgue = opts.themeVariant === 'morgue';
 
   // Heavy steel-and-timber door jambs & lintel
-  const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.55, 0.36), mats.darkSteel);
+  const frameMat = isManor ? mats.darkWood : mats.darkSteel;
+  const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.55, 0.36), frameMat);
   jambL.position.set(-1.12, 1.275, 0);
   jambL.castShadow = true;
   g.add(jambL);
 
-  const jambR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.55, 0.36), mats.darkSteel);
+  const jambR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.55, 0.36), frameMat);
   jambR.position.set(1.12, 1.275, 0);
   jambR.castShadow = true;
   g.add(jambR);
 
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.28, 0.4), mats.darkSteel);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.28, 0.4), frameMat);
   lintel.position.set(0, 2.55, 0);
   lintel.castShadow = true;
   g.add(lintel);
 
   // Subtly bent wall-fold architectural ribs flanking doorframe (visual language of Spatial Folding)
+  const ribMat = isManor ? mats.agedWood : mats.rustMetal;
   for (const side of [-1, 1]) {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * 1.32, 0.05, 0.16),
-      new THREE.Vector3(side * 1.24, 0.9, 0.22),
-      new THREE.Vector3(side * 1.38, 1.85, 0.18),
-      new THREE.Vector3(side * 1.26, 2.68, 0.16),
+      new THREE.Vector3(side * 1.29, 0.05, 0.16),
+      new THREE.Vector3(side * 1.22, 0.9, 0.23),
+      new THREE.Vector3(side * 1.35, 1.85, 0.18),
+      new THREE.Vector3(side * 1.25, 2.68, 0.16),
     ]);
-    const ribGeo = new THREE.TubeGeometry(curve, 14, 0.035, 6, false);
-    const rib = new THREE.Mesh(ribGeo, mats.rustMetal);
+    const ribGeo = new THREE.TubeGeometry(curve, 14, 0.034, 6, false);
+    const rib = new THREE.Mesh(ribGeo, ribMat);
     g.add(rib);
   }
 
-  // Iridescent chromatic dispersion edge strips along interior jambs & top
+  // Iridescent chromatic dispersion edge strips along interior jambs & top (nearly dim on dark-sealed morgue)
   const seamStripSideGeo = new THREE.PlaneGeometry(0.11, 2.42);
   const seamL = new THREE.Mesh(seamStripSideGeo, seamMat);
   seamL.position.set(-0.98, 1.22, 0.185);
@@ -951,40 +1078,45 @@ export function buildSpatialFoldPortal(
   seamTop.renderOrder = 4;
   g.add(seamTop);
 
-  // Subtle accent rim LED strip on lintel (cold green / warm amber / cold cyan-red)
+  // Subtle accent rim LED strip on lintel
   const accentMat = new THREE.MeshStandardMaterial({
     color: opts.accentHex,
     emissive: opts.accentHex,
-    emissiveIntensity: opts.locked ? 0.55 : 1.35,
+    emissiveIntensity: isMorgue ? 0.42 : opts.locked ? 0.65 : 1.38,
     roughness: 0.3,
   });
   const rimBar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.045, 0.045), accentMat);
   rimBar.position.set(0, 2.46, 0.22);
   g.add(rimBar);
 
+  let beaconMat: THREE.MeshStandardMaterial | undefined;
   if (opts.secondaryAccentHex) {
-    const secMat = new THREE.MeshStandardMaterial({
+    beaconMat = new THREE.MeshStandardMaterial({
       color: opts.secondaryAccentHex,
       emissive: opts.secondaryAccentHex,
-      emissiveIntensity: 0.65,
-      roughness: 0.3,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
     });
-    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.12, 10), secMat);
-    beacon.position.set(1.12, 2.75, 0.16);
+    const beaconBase = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.04, 10), mats.darkSteel);
+    beaconBase.position.set(1.12, 2.69, 0.16);
+    g.add(beaconBase);
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.12, 10), beaconMat);
+    beacon.position.set(1.12, 2.77, 0.16);
     g.add(beacon);
   }
 
   // Header sign plaque
   const signMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.95, 0.72),
+    new THREE.PlaneGeometry(1.92, 0.72),
     new THREE.MeshStandardMaterial({ map: opts.signTexture, roughness: 0.55, metalness: 0.06 }),
   );
   signMesh.position.set(0, 2.98, 0.22);
   g.add(signMesh);
 
   if (opts.locked) {
-    // Sealed dark industrial door leaf
-    const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.96, 2.4, 0.1), mats.darkWood);
+    // Sealed door leaf styled per theme
+    const leafMat = isManor ? mats.darkWood : mats.darkSteel;
+    const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.96, 2.4, 0.1), leafMat);
     doorLeaf.position.set(0, 1.2, -0.02);
     g.add(doorLeaf);
 
@@ -993,26 +1125,92 @@ export function buildSpatialFoldPortal(
     handle.position.set(0.75, 1.12, 0.06);
     g.add(handle);
 
-    // Diagonal wooden barricade planks
-    const plank1 = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.18, 0.06), mats.agedWood);
-    plank1.position.set(0, 1.48, 0.16);
-    plank1.rotation.z = 0.14;
-    g.add(plank1);
+    if (isManor) {
+      // Diagonal wooden barricade planks + subtle warm candlelight cracks bleeding through
+      const plank1 = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.18, 0.06), mats.agedWood);
+      plank1.position.set(0, 1.48, 0.16);
+      plank1.rotation.z = 0.14;
+      g.add(plank1);
 
-    const plank2 = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.18, 0.06), mats.agedWood);
-    plank2.position.set(0, 0.92, 0.17);
-    plank2.rotation.z = -0.11;
-    g.add(plank2);
+      const plank2 = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.18, 0.06), mats.agedWood);
+      plank2.position.set(0, 0.92, 0.17);
+      plank2.rotation.z = -0.11;
+      g.add(plank2);
 
-    // Front steel barricade stanchion
+      // Warm candlelight crack bleed along bottom & center door seam
+      const candleBleedMat = new THREE.MeshBasicMaterial({
+        color: 0xf4a942,
+        transparent: true,
+        opacity: 0.48,
+      });
+      const crackBottom = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.05), candleBleedMat);
+      crackBottom.position.set(0, 0.04, 0.05);
+      g.add(crackBottom);
+      const crackCenter = new THREE.Mesh(new THREE.PlaneGeometry(0.025, 2.25), candleBleedMat);
+      crackCenter.position.set(0, 1.2, 0.05);
+      g.add(crackCenter);
+    } else if (isLab) {
+      // Heavy industrial horizontal steel reinforcement ribs (airlock style, no wood planks)
+      for (const ry of [0.65, 1.25, 1.85]) {
+        const steelBar = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.1, 0.06), mats.chromeMetal);
+        steelBar.position.set(0, ry, 0.06);
+        g.add(steelBar);
+      }
+      // Small frosted observation slit leaking cold white-blue light
+      const slitMat = new THREE.MeshBasicMaterial({ color: 0x8ad0ff, transparent: true, opacity: 0.45 });
+      const slit = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.14), slitMat);
+      slit.position.set(0, 1.62, 0.06);
+      g.add(slit);
+
+      // Floor yellow-black hazard stripe plate in front of Lab portal
+      if (opts.hazardStripeMap) {
+        const hazPlate = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.1, 0.44),
+          new THREE.MeshStandardMaterial({
+            map: opts.hazardStripeMap,
+            roughness: 0.8,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -1,
+          }),
+        );
+        hazPlate.rotation.x = -Math.PI / 2;
+        hazPlate.position.set(0, 0.022, 0.85);
+        g.add(hazPlate);
+      }
+    } else if (isMorgue) {
+      // Dark-sealed steel plate + single locked diagonal bar + icy floor frost glow
+      const sealPlate = new THREE.Mesh(new THREE.BoxGeometry(1.76, 1.95, 0.04), mats.rustMetal);
+      sealPlate.position.set(0, 1.18, 0.06);
+      g.add(sealPlate);
+      const lockBar = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 0.06), mats.darkSteel);
+      lockBar.position.set(0, 1.24, 0.14);
+      lockBar.rotation.z = -0.08;
+      g.add(lockBar);
+
+      const frostLeak = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.95, 0.5),
+        new THREE.MeshBasicMaterial({
+          color: 0x7dd3fc,
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+        }),
+      );
+      frostLeak.rotation.x = -Math.PI / 2;
+      frostLeak.position.set(0, 0.024, 0.36);
+      g.add(frostLeak);
+    }
+
+    // Front steel barricade stanchion rail
     const barPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.85, 8), mats.rustMetal);
-    barPostL.position.set(-0.9, 0.425, 0.62);
+    barPostL.position.set(-0.88, 0.425, 0.56);
     g.add(barPostL);
     const barPostR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.85, 8), mats.rustMetal);
-    barPostR.position.set(0.9, 0.425, 0.62);
+    barPostR.position.set(0.88, 0.425, 0.56);
     g.add(barPostR);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.11, 0.04), mats.rustMetal);
-    rail.position.set(0, 0.72, 0.62);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.04), mats.rustMetal);
+    rail.position.set(0, 0.72, 0.56);
     g.add(rail);
   } else {
     // Open heavy door swung slightly inward on left hinge
@@ -1022,12 +1220,13 @@ export function buildSpatialFoldPortal(
     g.add(openLeaf);
   }
 
-  // Door-side metal waste bin (rich peripheral clutter)
-  const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.46, 10), mats.darkSteel);
-  bin.position.set(1.52, 0.23, 0.34);
+  // Door-side metal waste bin (tucked safely beside jamb)
+  const binX = isMorgue ? -1.42 : 1.42;
+  const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.45, 10), mats.darkSteel);
+  bin.position.set(binX, 0.225, 0.34);
   g.add(bin);
 
-  return { group: g, seamMat };
+  return { group: g, seamMat, beaconMat };
 }
 
 /** Composite 4-part vintage industrial hanging lamp for the Central Hub Lobby */
@@ -1079,4 +1278,776 @@ export function buildCorridorSpecimenShelf(mats: SharedMaterials): THREE.Group {
 
   return g;
 }
+
+/** Sagging catenary wall/overhead cable bundle (anti-blank-wall architectural realism) */
+export function buildCatenaryCable(
+  start: [number, number, number],
+  end: [number, number, number],
+  sag: number,
+  mat: THREE.Material,
+  radius = 0.018,
+): THREE.Mesh {
+  const midX = (start[0] + end[0]) * 0.5;
+  const midY = (start[1] + end[1]) * 0.5 - sag;
+  const midZ = (start[2] + end[2]) * 0.5;
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(...start),
+    new THREE.Vector3(midX, midY, midZ),
+    new THREE.Vector3(...end),
+  ]);
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, 12, radius, 6, false), mat);
+}
+
+/** Wall-mounted hospital chart clipboard + light switch box */
+export function buildWallChartRack(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const board = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.38, 0.025), mats.darkWood);
+  board.position.set(0, 0, 0);
+  g.add(board);
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.01), mats.paperSheet);
+  sheet.position.set(0, -0.02, 0.016);
+  g.add(sheet);
+  const clip = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.03), mats.chromeMetal);
+  clip.position.set(0, 0.16, 0.02);
+  g.add(clip);
+  const switchBox = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.04), mats.chromeMetal);
+  switchBox.position.set(0.26, -0.08, 0.01);
+  g.add(switchBox);
+  return g;
+}
+
+/** Pair of dropped abandoned hospital slippers */
+export function buildSlipperPair(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const soleGeo = new THREE.BoxGeometry(0.11, 0.03, 0.25);
+  const s1 = new THREE.Mesh(soleGeo, mats.hospitalBlanket);
+  s1.position.set(-0.08, 0.016, 0.02);
+  s1.rotation.y = 0.24;
+  g.add(s1);
+  const s2 = new THREE.Mesh(soleGeo, mats.hospitalBlanket);
+  s2.position.set(0.1, 0.016, -0.04);
+  s2.rotation.y = -0.38;
+  g.add(s2);
+  return g;
+}
+
+/** Cluttered bunched cloth & blanket stack for Linen Room narrow passage */
+export function buildBunchedLinenPile(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const sizes: [number, number, number, number, number, number][] = [
+    [0.72, 0.22, 0.56, 0, 0.11, 0],
+    [0.64, 0.2, 0.48, 0.04, 0.31, -0.02],
+    [0.54, 0.18, 0.44, -0.03, 0.49, 0.03],
+    [0.42, 0.16, 0.36, 0.02, 0.65, -0.02],
+  ];
+  sizes.forEach(([w, h, d, x, y, z], i) => {
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      i % 2 === 0 ? mats.linenCloth : mats.hospitalBlanket,
+    );
+    m.position.set(x, y, z);
+    m.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.14;
+    m.castShadow = true;
+    g.add(m);
+  });
+  return g;
+}
+
+/** Wall-mounted steel shelf packed with bound dossier folders for Accident Archive Room */
+export function buildArchiveBinderShelf(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const plank1 = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.04, 0.32), mats.rustMetal);
+  plank1.position.set(0, 0, 0);
+  g.add(plank1);
+  const plank2 = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.04, 0.32), mats.rustMetal);
+  plank2.position.set(0, 0.42, 0);
+  g.add(plank2);
+
+  const binderMats = [mats.darkWood, mats.agedWood, mats.darkSteel, mats.paperSheet];
+  for (let row = 0; row < 2; row++) {
+    for (let i = 0; i < 11; i++) {
+      const tilt = i === 10 ? 0.22 : ((i * 7) % 5 - 2) * 0.02;
+      const b = new THREE.Mesh(
+        new THREE.BoxGeometry(0.085, 0.29 + (i % 2) * 0.04, 0.24),
+        binderMats[(row * 5 + i) % binderMats.length],
+      );
+      b.position.set(-0.68 + i * 0.135, row * 0.42 + 0.17, 0);
+      b.rotation.z = tilt;
+      g.add(b);
+    }
+  }
+  return g;
+}
+
+/** Waiting bench micro-clutter: plastic water cup, folded brochure & waiting badge */
+export function buildBenchClutter(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.026, 0.095, 8), mats.mattressWhite);
+  cup.position.set(-0.42, 0.525, 0.04);
+  g.add(cup);
+  const flyer = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.008, 0.26), mats.paperSheet);
+  flyer.position.set(0.28, 0.48, 0.02);
+  flyer.rotation.y = 0.32;
+  g.add(flyer);
+  const passTag = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.01, 0.13), mats.lampShadeWarm);
+  passTag.position.set(0.56, 0.482, -0.04);
+  passTag.rotation.y = -0.22;
+  g.add(passTag);
+  return g;
+}
+
+export interface AutoSlidingDoorRig {
+  group: THREE.Group;
+  leftLeaf: THREE.Group;
+  rightLeaf: THREE.Group;
+  statusMat: THREE.MeshStandardMaterial;
+  leafHalfWidth: number;
+  maxSlide: number;
+}
+
+/**
+ * Automatic Hospital Sliding Security Door with twin reinforced steel-glass leaves,
+ * overhead sensor track, and lock-status LED bar (red locked -> emerald unlocked).
+ */
+export function buildAutomaticSlidingDoor(
+  mats: SharedMaterials,
+  openingWidth = 2.05,
+  signTexture?: THREE.CanvasTexture,
+): AutoSlidingDoorRig {
+  const g = new THREE.Group();
+  const halfOpen = openingWidth / 2;
+  const leafWidth = halfOpen - 0.02;
+  const leafHalfWidth = leafWidth / 2;
+  const maxSlide = leafWidth * 0.88;
+
+  // Heavy industrial frame jambs & overhead automatic slide track housing
+  const jambGeo = new THREE.BoxGeometry(0.14, 2.55, 0.28);
+  const jambL = new THREE.Mesh(jambGeo, mats.darkSteel);
+  jambL.position.set(-halfOpen - 0.05, 1.275, 0);
+  g.add(jambL);
+  const jambR = new THREE.Mesh(jambGeo, mats.darkSteel);
+  jambR.position.set(halfOpen + 0.05, 1.275, 0);
+  g.add(jambR);
+
+  const trackHousing = new THREE.Mesh(
+    new THREE.BoxGeometry(openingWidth + 0.36, 0.28, 0.32),
+    mats.darkSteel,
+  );
+  trackHousing.position.set(0, 2.48, 0);
+  g.add(trackHousing);
+
+  // Metal floor guide track
+  const floorTrack = new THREE.Mesh(
+    new THREE.BoxGeometry(openingWidth + 0.1, 0.025, 0.22),
+    mats.rustMetal,
+  );
+  floorTrack.position.set(0, 0.014, 0);
+  g.add(floorTrack);
+
+  // Overhead LED lock status strip (visible from both sides!) + motion sensor pod
+  const statusMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xef4444,
+    emissiveIntensity: 1.35,
+    roughness: 0.25,
+  });
+  for (const sz of [0.165, -0.165]) {
+    const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(openingWidth * 0.72, 0.055, 0.02), statusMat);
+    ledStrip.position.set(0, 2.46, sz);
+    g.add(ledStrip);
+
+    const sensorPod = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.06), mats.chromeMetal);
+    sensorPod.position.set(0, 2.58, sz * 1.05);
+    g.add(sensorPod);
+  }
+
+  // Optional header sign mounted above track housing
+  if (signTexture) {
+    const signMat = new THREE.MeshStandardMaterial({ map: signTexture, roughness: 0.55 });
+    const signFront = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 0.56), signMat);
+    signFront.position.set(0, 2.92, 0.165);
+    g.add(signFront);
+  }
+
+  // Twin reinforced steel-glass sliding leaves
+  const makeLeaf = (isLeft: boolean): THREE.Group => {
+    const leaf = new THREE.Group();
+    const frameW = leafWidth;
+    // Lower solid hospital kick panel
+    const lowerPanel = new THREE.Mesh(new THREE.BoxGeometry(frameW, 1.12, 0.075), mats.rustMetal);
+    lowerPanel.position.set(0, 0.58, 0);
+    lowerPanel.castShadow = true;
+    leaf.add(lowerPanel);
+    // Upper stiles & header framing reinforced glass viewport
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(frameW, 0.26, 0.075), mats.darkSteel);
+    topRail.position.set(0, 2.22, 0);
+    leaf.add(topRail);
+    for (const sx of [-frameW / 2 + 0.06, frameW / 2 - 0.06]) {
+      const stile = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.18, 0.075), mats.darkSteel);
+      stile.position.set(sx, 1.64, 0);
+      leaf.add(stile);
+    }
+    const glassPane = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(0.2, frameW - 0.22), 0.96, 0.03),
+      mats.clearGlass,
+    );
+    glassPane.position.set(0, 1.64, 0);
+    glassPane.renderOrder = 3;
+    leaf.add(glassPane);
+
+    // Chrome push handle near center meeting edge
+    const handleX = isLeft ? frameW / 2 - 0.12 : -frameW / 2 + 0.12;
+    for (const hz of [0.06, -0.06]) {
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 8), mats.chromeMetal);
+      handle.position.set(handleX, 1.14, hz);
+      leaf.add(handle);
+    }
+    return leaf;
+  };
+
+  const leftLeaf = makeLeaf(true);
+  leftLeaf.position.set(-leafHalfWidth, 0, 0);
+  g.add(leftLeaf);
+
+  const rightLeaf = makeLeaf(false);
+  rightLeaf.position.set(leafHalfWidth, 0, 0);
+  g.add(rightLeaf);
+
+  return { group: g, leftLeaf, rightLeaf, statusMat, leafHalfWidth, maxSlide };
+}
+
+export interface TeleportPortalRig {
+  group: THREE.Group;
+  rimMat: THREE.MeshStandardMaterial;
+  vortexMat: THREE.ShaderMaterial;
+  seamMat: THREE.ShaderMaterial;
+  portalLight: THREE.PointLight;
+}
+
+/**
+ * Spatial-Folding Teleport Portal (used for Scenario Exit Portals & Hub Far-Left Shared Return Portal).
+ * Supports real-time dynamic color matching so the Hub Return Portal smoothly shifts
+ * to the active scenario's Exit Portal color before guests emerge.
+ */
+export function buildTeleportPortal(
+  mats: SharedMaterials,
+  opts: {
+    colorHex: number;
+    signTexture: THREE.CanvasTexture;
+    width?: number;
+  },
+): TeleportPortalRig {
+  const g = new THREE.Group();
+  const w = opts.width ?? 2.1;
+  const halfW = w / 2;
+
+  // Heavy dark-steel architectural portal frame
+  const pillarGeo = new THREE.BoxGeometry(0.24, 2.68, 0.34);
+  const pL = new THREE.Mesh(pillarGeo, mats.darkSteel);
+  pL.position.set(-halfW - 0.1, 1.34, 0);
+  pL.castShadow = true;
+  g.add(pL);
+  const pR = new THREE.Mesh(pillarGeo, mats.darkSteel);
+  pR.position.set(halfW + 0.1, 1.34, 0);
+  pR.castShadow = true;
+  g.add(pR);
+
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(w + 0.52, 0.3, 0.4), mats.darkSteel);
+  lintel.position.set(0, 2.58, 0.02);
+  lintel.castShadow = true;
+  g.add(lintel);
+
+  // Metal threshold ramp plate
+  const thresh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.04, 0.56), mats.rustMetal);
+  thresh.position.set(0, 0.02, 0.18);
+  g.add(thresh);
+
+  // Curved Spatial-Folding architectural ribs (Catmull-Rom)
+  for (const side of [-1, 1]) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * (halfW + 0.2), 0.06, 0.18),
+      new THREE.Vector3(side * (halfW + 0.12), 0.92, 0.27),
+      new THREE.Vector3(side * (halfW + 0.24), 1.78, 0.22),
+      new THREE.Vector3(side * (halfW + 0.16), 2.54, 0.18),
+    ]);
+    const rib = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.036, 7, false), mats.rustMetal);
+    g.add(rib);
+  }
+
+  // Dynamic color-matched LED arch strips (left, right, top)
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: opts.colorHex,
+    emissive: opts.colorHex,
+    emissiveIntensity: 1.25,
+    roughness: 0.25,
+  });
+  const rimTop = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.06, 0.06), rimMat);
+  rimTop.position.set(0, 2.44, 0.21);
+  g.add(rimTop);
+  for (const side of [-1, 1]) {
+    const rimSide = new THREE.Mesh(new THREE.BoxGeometry(0.055, 2.42, 0.06), rimMat);
+    rimSide.position.set(side * (halfW + 0.02), 1.22, 0.21);
+    g.add(rimSide);
+  }
+
+  // Spatial-folding chromatic edge seam
+  const seamMat = createSpatialSeamMaterial(opts.colorHex);
+  const seamTop = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.08, 0.12), seamMat);
+  seamTop.position.set(0, 2.38, 0.185);
+  seamTop.renderOrder = 4;
+  g.add(seamTop);
+
+  // Shimmering Spatial-Folding Portal Vortex Membrane (GLSL ShaderMaterial)
+  const vortexMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(opts.colorHex) },
+      uIntensity: { value: 0.75 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uIntensity;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float dist = length(vec2(p.x * 1.05, p.y * 0.92));
+        float angle = atan(p.y, p.x);
+        float ripple = 0.5 + 0.5 * sin(dist * 14.0 - uTime * 3.8 + sin(angle * 3.0 + uTime * 1.4) * 1.2);
+        float scan = 0.5 + 0.5 * sin(vUv.y * 28.0 - uTime * 4.5);
+        float rim = smoothstep(0.35, 0.98, dist);
+        float core = exp(-dist * dist * 2.6);
+        vec3 chroma = mix(uColor, vec3(0.92, 0.98, 1.0), core * 0.45 + ripple * 0.22);
+        float alpha = (0.28 + 0.34 * ripple + 0.18 * rim + 0.14 * scan) * (0.45 + 0.55 * uIntensity);
+        // Soft edge fade along outer border
+        float edgeMask = smoothstep(1.0, 0.86, abs(p.x)) * smoothstep(1.0, 0.9, abs(p.y));
+        gl_FragColor = vec4(chroma * (0.75 + 0.65 * uIntensity), clamp(alpha * edgeMask, 0.0, 0.92));
+      }
+    `,
+  });
+  const vortex = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.08, 2.36), vortexMat);
+  vortex.position.set(0, 1.2, 0.04);
+  vortex.renderOrder = 4;
+  g.add(vortex);
+
+  // Dark recess backing behind the energy curtain
+  const recess = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, 2.4),
+    new THREE.MeshBasicMaterial({ color: 0x05090a }),
+  );
+  recess.position.set(0, 1.2, -0.06);
+  g.add(recess);
+
+  // Header signage plaque
+  const signMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.92, 0.68),
+    new THREE.MeshStandardMaterial({ map: opts.signTexture, roughness: 0.5, metalness: 0.06 }),
+  );
+  signMesh.position.set(0, 3.04, 0.2);
+  g.add(signMesh);
+
+  // Local point light casting portal color onto the floor & emerging guests
+  const portalLight = new THREE.PointLight(opts.colorHex, 6.5, 9.5, 1.6);
+  portalLight.position.set(0, 1.65, 0.95);
+  g.add(portalLight);
+
+  return { group: g, rimMat, vortexMat, seamMat, portalLight };
+}
+
+export interface SecretWallDoorRig {
+  group: THREE.Group;
+  wallLeaf: THREE.Group;
+  statusMat: THREE.MeshStandardMaterial;
+  maxSlide: number;
+}
+
+/**
+ * Concealed Hospital Wall-Door (牆面暗門) sealing the Archive -> Exit Corridor passage (X = 14.0, Z = -4.2).
+ * Matches the hospital wall texture & cutaway top-cap seamlessly when closed; retracts sideways into
+ * the adjacent solid wall pocket once the Archive finale is completed.
+ */
+export function buildSecretWallDoor(
+  wallMat: THREE.Material,
+  wallCapMat: THREE.Material,
+  mats: SharedMaterials,
+  openingLength = 2.44,
+): SecretWallDoorRig {
+  const g = new THREE.Group();
+  const h = 2.65;
+  const thick = 0.21;
+
+  // Recessed steel floor slide track & subtle threshold seams
+  const floorRail = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.03, openingLength + 0.16),
+    mats.darkSteel,
+  );
+  floorRail.position.set(0, 0.015, 0);
+  g.add(floorRail);
+
+  const trackGroove = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.038, openingLength + 0.06),
+    mats.rustMetal,
+  );
+  trackGroove.position.set(0, 0.02, 0);
+  g.add(trackGroove);
+
+  // Subtle embedded vertical status LED strip on Archive-facing wall jamb (crimson locked -> emerald unlocked)
+  const statusMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xef4444,
+    emissiveIntensity: 1.5,
+    roughness: 0.26,
+  });
+  const lockHousing = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.46, 0.14), mats.darkSteel);
+  lockHousing.position.set(-0.14, 1.48, -openingLength / 2 + 0.14);
+  g.add(lockHousing);
+  const lockLed = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.07), statusMat);
+  lockLed.position.set(-0.2, 1.48, -openingLength / 2 + 0.14);
+  g.add(lockLed);
+
+  // Moving concealed wall slab (recessed slightly in thickness to avoid Z-fighting inside wall pocket)
+  const wallLeaf = new THREE.Group();
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(thick, h, openingLength), wallMat);
+  slab.position.set(0, h / 2, 0);
+  slab.castShadow = true;
+  slab.receiveShadow = true;
+  wallLeaf.add(slab);
+
+  const slabCap = new THREE.Mesh(new THREE.BoxGeometry(thick + 0.01, 0.05, openingLength), wallCapMat);
+  slabCap.position.set(0, h + 0.025, 0);
+  wallLeaf.add(slabCap);
+
+  // Slim recessed top-rim status indicator so top-down cameras can read locked/unlocked state cleanly
+  const topStatusLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.56), statusMat);
+  topStatusLed.position.set(-0.04, h + 0.055, 0);
+  wallLeaf.add(topStatusLed);
+
+  // Subtle vertical mechanical seam bars on both edges of the concealed wall panel so attentive players spot the secret door
+  for (const sz of [-openingLength / 2 + 0.03, openingLength / 2 - 0.03]) {
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(thick + 0.02, h - 0.08, 0.035), mats.darkSteel);
+    seam.position.set(0, h / 2, sz);
+    wallLeaf.add(seam);
+  }
+  // Recessed steel lock latch strip on Archive face
+  const latch = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.18, 0.36), mats.rustMetal);
+  latch.position.set(-thick / 2 - 0.008, 1.15, -openingLength / 2 + 0.36);
+  wallLeaf.add(latch);
+
+  g.add(wallLeaf);
+
+  return { group: g, wallLeaf, statusMat, maxSlide: openingLength - 0.04 };
+}
+
+/** Composite 5-part Low-Pressure Floor Fog Emitter Nozzle (atmo_fog_1) */
+export function buildFogEmitterUnit(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.3), mats.darkSteel);
+  base.position.set(0, 0.12, 0);
+  base.castShadow = true;
+  g.add(base);
+
+  const manifold = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.38, 10), mats.rustMetal);
+  manifold.rotation.z = Math.PI / 2;
+  manifold.position.set(0, 0.26, 0.04);
+  g.add(manifold);
+
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.038, 0.2, 10), mats.chromeMetal);
+  nozzle.rotation.x = Math.PI / 2.4;
+  nozzle.position.set(0, 0.21, 0.2);
+  g.add(nozzle);
+
+  const ledMat = new THREE.MeshStandardMaterial({
+    color: 0x7dd3fc,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 1.65,
+    roughness: 0.25,
+  });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), ledMat);
+  led.position.set(0.16, 0.26, 0.14);
+  g.add(led);
+
+  return g;
+}
+
+/** Composite 6-part Pressurized Cryo-Fog Canister Rack (atmo_fog_2) */
+export function buildCryoCanisterRack(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const skid = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.44), mats.darkSteel);
+  skid.position.set(0, 0.04, 0);
+  g.add(skid);
+
+  const tankMat = new THREE.MeshStandardMaterial({
+    color: 0xd4edf5,
+    roughness: 0.3,
+    metalness: 0.48,
+  });
+  for (const tx of [-0.2, 0.2]) {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.86, 12), tankMat);
+    tank.position.set(tx, 0.51, 0);
+    tank.castShadow = true;
+    g.add(tank);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), mats.chromeMetal);
+    cap.position.set(tx, 0.94, 0);
+    g.add(cap);
+  }
+
+  const vent = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.05, 0.24), mats.rustMetal);
+  vent.position.set(0, 0.06, 0.3);
+  g.add(vent);
+
+  const gaugeMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 1.5,
+  });
+  const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 10), gaugeMat);
+  gauge.rotation.x = Math.PI / 2;
+  gauge.position.set(0, 0.74, 0.15);
+  g.add(gauge);
+
+  return g;
+}
+
+/** Composite 4-part Vintage 1980s Wall PA Loudspeaker (atmo_audio) */
+export function buildPaSpeaker(mats: SharedMaterials): { group: THREE.Group; ledMat: THREE.MeshStandardMaterial } {
+  const g = new THREE.Group();
+  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.14), mats.darkSteel);
+  bracket.position.set(0, 0, 0.07);
+  g.add(bracket);
+
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 0.2), mats.rustMetal);
+  cab.position.set(0, -0.02, 0.2);
+  cab.rotation.x = 0.22;
+  g.add(cab);
+
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.2, 0.03), mats.darkSteel);
+  grille.position.set(0, -0.02, 0.31);
+  grille.rotation.x = 0.22;
+  g.add(grille);
+
+  const ledMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xef4444,
+    emissiveIntensity: 1.3,
+    roughness: 0.3,
+  });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), ledMat);
+  led.position.set(0.12, 0.06, 0.31);
+  g.add(led);
+
+  return { group: g, ledMat };
+}
+
+/** Composite 6-part Hidden Steel Wheelchair Track & Pneumatic Winch (scare_wheelchair) */
+export function buildWheelchairTrackRig(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  for (const rz of [-0.26, 0.26]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.035, 0.065), mats.darkSteel);
+    rail.position.set(5.45, 0.022, 5.05 + rz);
+    g.add(rail);
+  }
+  const groove = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.024, 0.045), mats.rustMetal);
+  groove.position.set(5.45, 0.018, 5.05);
+  g.add(groove);
+
+  const winch = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.46), mats.darkSteel);
+  winch.position.set(3.98, 0.13, 5.05);
+  g.add(winch);
+
+  const armedMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 1.45,
+  });
+  const sensorLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.26), armedMat);
+  sensorLed.position.set(3.98, 0.28, 5.05);
+  g.add(sensorLed);
+
+  return g;
+}
+
+/** Composite 4-part ICU Emergency Strobe & Alarm Box (scare_icu_monitor) */
+export function buildIcuStrobeRig(mats: SharedMaterials): { group: THREE.Group; strobeMat: THREE.MeshStandardMaterial } {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 0.18), mats.darkSteel);
+  box.position.set(0, 0, 0);
+  g.add(box);
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.06, 12), mats.chromeMetal);
+  base.position.set(0, 0.17, 0);
+  g.add(base);
+
+  const strobeMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xef4444,
+    emissiveIntensity: 1.25,
+    roughness: 0.2,
+  });
+  const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.15, 12), strobeMat);
+  dome.position.set(0, 0.27, 0);
+  g.add(dome);
+
+  return { group: g, strobeMat };
+}
+
+/** Composite 5-part Archive Xenon Flash Strobe Tripod Rig (scare_archive_flash) */
+export function buildArchiveStrobeRig(mats: SharedMaterials): { group: THREE.Group; bulbMat: THREE.MeshStandardMaterial } {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 1.75, 8), mats.darkSteel);
+  pole.position.set(0, 0.88, 0);
+  g.add(pole);
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.06, 6), mats.darkSteel);
+  foot.position.set(0, 0.03, 0);
+  g.add(foot);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.22, 0.2), mats.rustMetal);
+  head.position.set(0, 1.82, 0);
+  g.add(head);
+  const bulbMat = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    emissive: 0xbae6fd,
+    emissiveIntensity: 0.8,
+    roughness: 0.15,
+  });
+  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.13, 0.04), bulbMat);
+  lens.position.set(0, 1.82, 0.11);
+  g.add(lens);
+
+  return { group: g, bulbMat };
+}
+
+/** Composite 4-part Pharmacy Prescription Lightbox & UV Hint Rail (guide_pharmacy_hints) */
+export function buildPharmacyLightbox(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.46, 0.14), mats.darkSteel);
+  housing.position.set(0, 0, 0);
+  g.add(housing);
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: 0xcffafe,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 1.35,
+    roughness: 0.25,
+  });
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.48, 0.36), glowMat);
+  face.position.set(0, 0, 0.075);
+  g.add(face);
+  const uvBar = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.055, 0.09), glowMat);
+  uvBar.position.set(0, -0.27, 0.04);
+  g.add(uvBar);
+  return g;
+}
+
+/** Composite 4-part Illuminated Medical Clue Dossier Stand (guide_medical_clues) */
+export function buildClueStand(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 1.02, 8), mats.darkSteel);
+  ped.position.set(0, 0.51, 0);
+  g.add(ped);
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.22, 0.05, 10), mats.darkSteel);
+  foot.position.set(0, 0.025, 0);
+  g.add(foot);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.44, 0.04), mats.agedWood);
+  board.position.set(0, 1.06, 0);
+  board.rotation.x = -0.55;
+  g.add(board);
+  const page = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.48, 0.34),
+    new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.65,
+      roughness: 0.6,
+    }),
+  );
+  page.position.set(0, 1.08, 0.025);
+  page.rotation.x = -0.55;
+  g.add(page);
+  return g;
+}
+
+/** Composite 7-part VIP Night Charter Velvet Carpet & Standee (biz_charter) */
+export function buildVipCharterSetup(
+  mats: SharedMaterials,
+  vipSignTexture: THREE.CanvasTexture,
+): THREE.Group {
+  const g = new THREE.Group();
+  const carpetMat = new THREE.MeshStandardMaterial({
+    color: 0x881d2a,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0xd4a84f,
+    roughness: 0.35,
+    metalness: 0.72,
+  });
+  const carpet = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.022, 3.2), carpetMat);
+  carpet.position.set(-3.2, 0.019, 23.1);
+  g.add(carpet);
+  for (const sx of [-0.94, 0.94]) {
+    const border = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.026, 3.2), trimMat);
+    border.position.set(-3.2 + sx, 0.02, 23.1);
+    g.add(border);
+  }
+
+  const standBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.36), mats.darkSteel);
+  standBase.position.set(-1.1, 0.04, 21.8);
+  g.add(standBase);
+  const standFrame = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.48, 0.08), trimMat);
+  standFrame.position.set(-1.1, 0.82, 21.8);
+  g.add(standFrame);
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.84, 1.32),
+    new THREE.MeshStandardMaterial({ map: vipSignTexture, roughness: 0.45 }),
+  );
+  sign.position.set(-1.1, 0.82, 21.85);
+  g.add(sign);
+
+  return g;
+}
+
+/** Composite 6-part High-Voltage Blackout Breaker Rack (special_ultimate_rig) */
+export function buildUltimateBreakerRig(mats: SharedMaterials): {
+  group: THREE.Group;
+  arcMat: THREE.MeshStandardMaterial;
+} {
+  const g = new THREE.Group();
+  const rack = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.95, 0.42), mats.darkSteel);
+  rack.position.set(0, 0.975, 0);
+  rack.castShadow = true;
+  g.add(rack);
+
+  for (let i = 0; i < 3; i++) {
+    const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.42, 10), mats.rustMetal);
+    coil.position.set(-0.26 + i * 0.26, 2.15, 0);
+    g.add(coil);
+  }
+
+  const arcMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x22d3ee,
+    emissiveIntensity: 1.65,
+    roughness: 0.2,
+  });
+  const busbar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.06), arcMat);
+  busbar.position.set(0, 1.52, 0.22);
+  g.add(busbar);
+  const meter = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.28, 0.06), arcMat);
+  meter.position.set(0, 1.12, 0.22);
+  g.add(meter);
+
+  return { group: g, arcMat };
+}
+
+
+
 

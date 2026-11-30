@@ -1,4 +1,5 @@
 import {
+  ACTIVE_VENUE_THEME,
   buildTourWaypoints,
   GUEST_NAMES,
   GUEST_PANTS_PALETTE,
@@ -46,6 +47,15 @@ export function createInitialPropsState(): PropTriggerState {
     pharmacyVialSlide: 0,
     pharmacyCabinetOpen: 0.2,
     pharmacyStage: 0,
+    pharmacyDoorUnlocked: false,
+    pharmacyDoorOpen: 0,
+    archiveDoorUnlocked: false,
+    archiveDoorOpen: 0,
+    archiveExitWallUnlocked: false,
+    archiveExitWallOpen: 0,
+    returnPortalTheme: null,
+    returnPortalCharge: 0,
+    exitPortalPulse: 0,
     linenPopupHeight: 0,
     linenPopupTimer: 0,
     archiveTapePlaying: false,
@@ -719,7 +729,7 @@ export function stepSimulation(
     if (guest.exited) return guest;
     allExited = false;
 
-    const g: GuestState = { ...guest };
+    const g: GuestState = { ...guest, justTeleported: false };
     if (g.reactionCooldown > 0) g.reactionCooldown = Math.max(0, g.reactionCooldown - dt);
     if (g.flashPulse > 0) g.flashPulse = Math.max(0, g.flashPulse - dt * 2.5);
 
@@ -730,9 +740,12 @@ export function stepSimulation(
     const angle = (idx / Math.max(1, state.guests.length)) * Math.PI * 2;
     const spread = wp.doorway
       ? 0.14
-      : wp.actionHint === 'linen_scare' || wp.room === 'entry_corridor'
-        ? 0.24
-        : 0.46;
+      : wp.actionHint === 'linen_scare' ||
+          wp.room === 'entry_corridor' ||
+          wp.room === 'exit_corridor' ||
+          wp.room === 'archive_passage'
+        ? 0.22
+        : 0.44;
     const rawTargetX = wp.x + Math.cos(angle) * spread;
     const rawTargetZ = wp.z + Math.sin(angle) * spread;
     const safeTarget = resolveWallCollisions(
@@ -753,15 +766,51 @@ export function stepSimulation(
         g.stuckSeconds += dt;
         g.rotationY += dt * 1.4;
       }
-      if (g.action === 'solving') {
-        // Advance 2-stage pharmacy puzzle visual indicator
+      if (wp.actionHint === 'pharmacy_puzzle' && (g.action === 'solving' || g.action === 'stuck')) {
+        // Advance 2-stage pharmacy puzzle visual indicator and unlock Pharmacy Auto-Door #1 on completion
         if (props.pharmacyStage === 0 && g.actionTimer < 2.2) {
           props.pharmacyStage = 1;
-        } else if (props.pharmacyStage === 1 && g.actionTimer < 0.8) {
+        } else if (props.pharmacyStage === 1 && g.actionTimer < 0.75) {
           props.pharmacyStage = 2;
+          props.pharmacyDoorUnlocked = true;
         }
       }
       if (g.actionTimer <= 0) {
+        if (wp.actionHint === 'pharmacy_puzzle') {
+          props.pharmacyStage = 2;
+          props.pharmacyDoorUnlocked = true;
+        }
+        if (wp.actionHint === 'archive_unlock_check') {
+          // Archive Door stays closed until guests reach it after prior tasks; wait until leaves slide open!
+          if (!props.pharmacyDoorUnlocked) {
+            g.actionTimer = 0.25;
+            return g;
+          }
+          props.archiveDoorUnlocked = true;
+          if (props.archiveDoorOpen < 0.72) {
+            g.actionTimer = 0.12;
+            return g;
+          }
+        }
+        if (wp.actionHint === 'archive_finale') {
+          // Completing the Archive finale unlocks the concealed Wall-Door leading into the Exit Corridor!
+          props.archiveExitWallUnlocked = true;
+          if (props.archiveExitWallOpen < 0.65) {
+            g.actionTimer = 0.14;
+            return g;
+          }
+        }
+        if (wp.actionHint === 'portal_teleport') {
+          // Spatial-folding teleport from Hospital Exit Portal to color-matched Far-Left Hub Return Portal (-12.55, 21.0)!
+          g.x = -12.55;
+          g.z = 21.0 + ((idx % 3) - 1) * 0.22;
+          g.rotationY = Math.PI / 2;
+          g.justTeleported = true;
+          g.action = 'walking';
+          g.waypointIndex = Math.min(waypoints.length - 1, g.waypointIndex + 1);
+          g.currentRoom = 'hub';
+          return g;
+        }
         g.action = 'walking';
         if (g.waypointIndex >= waypoints.length - 1) {
           g.exited = true;
@@ -883,12 +932,30 @@ export function stepSimulation(
         break;
       }
 
+      case 'archive_unlock_check':
+        g.action = 'investigating';
+        g.actionTimer = props.archiveDoorUnlocked ? 0.18 : wp.dwellBase;
+        g.rotationY = Math.PI;
+        if (props.pharmacyDoorUnlocked) {
+          props.archiveDoorUnlocked = true;
+        }
+        break;
+
       case 'archive_finale':
         g.action = 'listening';
         g.actionTimer = wp.dwellBase;
         if (state.purchasedUpgrades.includes('scare_archive_flash') && g.boldness < 0.7) {
           g.scareCount += 1;
         }
+        break;
+
+      case 'portal_teleport':
+        g.action = 'portal_transit';
+        g.actionTimer = wp.dwellBase;
+        g.rotationY = 0;
+        props.returnPortalTheme = ACTIVE_VENUE_THEME;
+        props.returnPortalCharge = Math.max(props.returnPortalCharge, 0.85);
+        props.exitPortalPulse = 1.0;
         break;
 
       case 'hidden_discover':
@@ -920,6 +987,62 @@ export function stepSimulation(
 
     return g;
   });
+
+  // Update Automatic Sliding Doors (#1 Pharmacy->Ward, #2 Archive Passage->Archive)
+  const nearPharmacyDoor = nextGuests.some(
+    (g) => !g.exited && Math.hypot(g.x - -6.0, g.z - -1.1) < 2.25,
+  );
+  if (props.pharmacyDoorUnlocked && nearPharmacyDoor) {
+    props.pharmacyDoorOpen = Math.min(1, props.pharmacyDoorOpen + dt * 2.8);
+  } else {
+    props.pharmacyDoorOpen = Math.max(0, props.pharmacyDoorOpen - dt * 2.2);
+  }
+
+  const nearArchiveDoor = nextGuests.some(
+    (g) => !g.exited && Math.hypot(g.x - 9.15, g.z - 2.0) < 2.45,
+  );
+  if (props.archiveDoorUnlocked && nearArchiveDoor) {
+    props.archiveDoorOpen = Math.min(1, props.archiveDoorOpen + dt * 2.6);
+  } else {
+    props.archiveDoorOpen = Math.max(0, props.archiveDoorOpen - dt * 2.0);
+  }
+
+  // Concealed Exit Corridor Wall-Door (X = 14.0, Z = -4.2):
+  // Sealed flush like a solid wall until Archive finale completes, then retracts into wall pocket while guests pass!
+  const nearExitWallDoor = nextGuests.some(
+    (g) =>
+      !g.exited &&
+      ((g.currentRoom === 'archive' && g.x > 10.0) ||
+        (g.currentRoom === 'exit_corridor' && Math.hypot(g.x - 14.0, g.z - -4.2) < 3.6)),
+  );
+  if (props.archiveExitWallUnlocked && nearExitWallDoor) {
+    props.archiveExitWallOpen = Math.min(1, props.archiveExitWallOpen + dt * 1.65);
+  } else {
+    props.archiveExitWallOpen = Math.max(0, props.archiveExitWallOpen - dt * 1.25);
+  }
+
+  // Color-Synced Spatial-Folding Return Portal:
+  // As soon as guests step into the Exit Corridor (BEFORE arriving at the Exit Portal),
+  // Hub's Far-Left Return Portal shifts to match the active venue's Exit Portal color and charges up!
+  const anyInExitCorridor = nextGuests.some(
+    (g) => !g.exited && g.currentRoom === 'exit_corridor',
+  );
+  const anyEmergingFromReturnPortal = nextGuests.some(
+    (g) => !g.exited && g.currentRoom === 'hub' && g.waypointIndex >= waypoints.length - 4 && g.x < -8.0,
+  );
+  if (anyInExitCorridor || anyEmergingFromReturnPortal) {
+    props.returnPortalTheme = ACTIVE_VENUE_THEME;
+    props.returnPortalCharge = Math.min(1, props.returnPortalCharge + dt * 1.4);
+    props.exitPortalPulse = anyInExitCorridor
+      ? Math.min(1, props.exitPortalPulse + dt * 1.6)
+      : Math.max(0.2, props.exitPortalPulse - dt * 1.0);
+  } else {
+    props.returnPortalCharge = Math.max(0, props.returnPortalCharge - dt * 1.2);
+    props.exitPortalPulse = Math.max(0, props.exitPortalPulse - dt * 1.2);
+    if (props.returnPortalCharge <= 0.01) {
+      props.returnPortalTheme = null;
+    }
+  }
 
   const nextElapsed = state.sessionElapsed + dt;
 
@@ -1124,6 +1247,10 @@ export function loadFromSlot(
     }
     return {
       ...parsed.state,
+      props: {
+        ...createInitialPropsState(),
+        ...(parsed.state.props ?? {}),
+      },
       pendingSettlementModal: null,
     };
   } catch {

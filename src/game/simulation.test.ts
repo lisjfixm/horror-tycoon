@@ -18,6 +18,7 @@ import {
 } from './simulation';
 import {
   circleIntersectsAnyWall,
+  computeCutawaySides,
   getCollisionWalls,
   GUEST_COLLISION_RADIUS,
   segmentIntersectsAnyWall,
@@ -190,10 +191,11 @@ test('tour waypoints and simulated guest trajectories never clip any wall or maj
     const walls = getCollisionWalls(cfg.linen, cfg.hidden);
     const waypoints = buildTourWaypoints(cfg.linen, cfg.hidden);
 
-    // 1. Every consecutive waypoint segment must be 100% free of wall/counter intersections
+    // 1. Every consecutive non-portal waypoint segment must be 100% free of wall/counter intersections
     for (let i = 0; i < waypoints.length - 1; i++) {
       const a = waypoints[i];
       const b = waypoints[i + 1];
+      if (a.actionHint === 'portal_teleport') continue;
       const hit = segmentIntersectsAnyWall(a.x, a.z, b.x, b.z, GUEST_COLLISION_RADIUS, walls);
       assert.equal(
         hit,
@@ -213,7 +215,16 @@ test('tour waypoints and simulated guest trajectories never clip any wall or maj
     state = requestGracefulStop(state);
 
     let settled = false;
-    for (let tick = 0; tick < 3600; tick++) {
+    let sawArchiveLockedBeforePassage = false;
+    let sawArchiveOpened = false;
+    let sawExitWallSealedBeforeFinale = false;
+    let sawExitWallOpenedAfterFinale = false;
+    let sawPharmacyDoorOpened = false;
+    let sawReturnPortalColoredBeforeTeleport = false;
+    let sawGuestEmergeAtHubLeftPortal = false;
+    const roomOrder: string[] = [];
+
+    for (let tick = 0; tick < 4600; tick++) {
       const prevPositions = new Map(state.guests.map((g) => [g.id, { x: g.x, z: g.z, exited: g.exited }]));
       state = stepSimulation(state, 0.05, {
         onSessionSettled: () => {
@@ -221,8 +232,45 @@ test('tour waypoints and simulated guest trajectories never clip any wall or maj
         },
       });
 
+      const lead = state.guests[0];
+      if (lead && !lead.exited) {
+        if (roomOrder[roomOrder.length - 1] !== lead.currentRoom) {
+          roomOrder.push(lead.currentRoom);
+        }
+        if (lead.currentRoom === 'ward' || lead.currentRoom === 'icu') {
+          if (!state.props.archiveDoorUnlocked) sawArchiveLockedBeforePassage = true;
+        }
+        if (lead.currentRoom === 'archive' && lead.action === 'listening') {
+          if (!state.props.archiveExitWallUnlocked && state.props.archiveExitWallOpen === 0) {
+            sawExitWallSealedBeforeFinale = true;
+          }
+        }
+      }
+
+      if (state.props.pharmacyDoorOpen > 0.4) sawPharmacyDoorOpened = true;
+      if (state.props.archiveDoorUnlocked && state.props.archiveDoorOpen > 0.4) sawArchiveOpened = true;
+      if (state.props.archiveExitWallUnlocked && state.props.archiveExitWallOpen > 0.65) {
+        sawExitWallOpenedAfterFinale = true;
+      }
+
+      if (
+        !sawGuestEmergeAtHubLeftPortal &&
+        state.props.returnPortalTheme === 'hospital' &&
+        state.props.returnPortalCharge > 0.35
+      ) {
+        sawReturnPortalColoredBeforeTeleport = true;
+      }
+
       for (const g of state.guests) {
         if (g.exited) continue;
+        if (g.justTeleported) {
+          assert.ok(
+            g.x < -11.5 && Math.abs(g.z - 21.0) < 1.0,
+            `${cfg.name}: guest should emerge cleanly at Far-Left Hub Return Portal`,
+          );
+          sawGuestEmergeAtHubLeftPortal = true;
+        }
+
         const overlap = circleIntersectsAnyWall(g.x, g.z, GUEST_COLLISION_RADIUS, walls, 0.015);
         assert.equal(
           overlap,
@@ -230,7 +278,7 @@ test('tour waypoints and simulated guest trajectories never clip any wall or maj
           `${cfg.name} tick ${tick}: guest ${g.id} at (${g.x.toFixed(2)},${g.z.toFixed(2)}) overlapped ${overlap?.id}`,
         );
         const prev = prevPositions.get(g.id);
-        if (prev && !prev.exited) {
+        if (prev && !prev.exited && !g.justTeleported) {
           const cross = segmentIntersectsAnyWall(
             prev.x,
             prev.z,
@@ -251,5 +299,64 @@ test('tour waypoints and simulated guest trajectories never clip any wall or maj
     }
 
     assert.equal(settled, true, `${cfg.name}: tour group should complete and settle cleanly`);
+    assert.equal(sawArchiveLockedBeforePassage, true, `${cfg.name}: Archive door must stay locked before exploration finishes`);
+    assert.equal(sawPharmacyDoorOpened, true, `${cfg.name}: Pharmacy auto-door should open after puzzle`);
+    assert.equal(sawArchiveOpened, true, `${cfg.name}: Archive auto-door should unlock and open once tasks finish`);
+    assert.equal(
+      sawExitWallSealedBeforeFinale,
+      true,
+      `${cfg.name}: Exit Corridor secret wall-door must stay sealed until Archive finale finishes`,
+    );
+    assert.equal(
+      sawExitWallOpenedAfterFinale,
+      true,
+      `${cfg.name}: Exit Corridor secret wall-door must open once Archive finale completes`,
+    );
+    assert.equal(
+      sawReturnPortalColoredBeforeTeleport,
+      true,
+      `${cfg.name}: Hub Return Portal must match Hospital color BEFORE guests emerge`,
+    );
+    assert.equal(
+      sawGuestEmergeAtHubLeftPortal,
+      true,
+      `${cfg.name}: guests must emerge from Far-Left Hub Return Portal`,
+    );
+    // Strict single-path check: verify main rooms appear strictly once in forward sequence
+    const coreSequence = ['lobby', 'pharmacy', 'ward', 'icu', 'corridor', 'archive_passage', 'archive', 'exit_corridor'];
+    let lastIdx = -1;
+    for (const room of coreSequence) {
+      const idx = roomOrder.indexOf(room);
+      assert.ok(idx > lastIdx, `${cfg.name}: expected strict forward order for ${room} in [${roomOrder.join(' -> ')}]`);
+      lastIdx = idx;
+    }
   }
+});
+
+test('camera-facing outer perimeter wall cutaway hides closest facing walls and restores on rotation', () => {
+  // Looking from South (+Z): only South perimeter walls hide
+  const fromSouth = computeCutawaySides(0, 30);
+  assert.deepEqual(fromSouth, { north: false, south: true, east: false, west: false });
+
+  // Rotate to East (+X): South wall restores, East wall hides
+  const fromEast = computeCutawaySides(30, 0, fromSouth);
+  assert.deepEqual(fromEast, { north: false, south: false, east: true, west: false });
+
+  // Rotate to North (-Z): East wall restores, North wall hides, South remains up
+  const fromNorth = computeCutawaySides(0, -30, fromEast);
+  assert.deepEqual(fromNorth, { north: true, south: false, east: false, west: false });
+
+  // Rotate to West (-X): North restores, West hides
+  const fromWest = computeCutawaySides(-30, 0, fromNorth);
+  assert.deepEqual(fromWest, { north: false, south: false, east: false, west: true });
+
+  // Diagonal South-East (+20, +20): both South and East facing walls hide
+  const fromSE = computeCutawaySides(20, 20);
+  assert.deepEqual(fromSE, { north: false, south: true, east: true, west: false });
+
+  // Hysteresis check: dot = 0.28 stays hidden if previously hidden, stays visible if previously visible
+  const stayHidden = computeCutawaySides(0.28, 0.96, { north: false, south: true, east: true, west: false });
+  assert.equal(stayHidden.east, true);
+  const stayVisible = computeCutawaySides(0.28, 0.96, { north: false, south: true, east: false, west: false });
+  assert.equal(stayVisible.east, false);
 });
