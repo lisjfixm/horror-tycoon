@@ -13,6 +13,12 @@ export interface HospitalTextureSet {
   pharmacySignMap: THREE.CanvasTexture;
   archiveSignMap: THREE.CanvasTexture;
   linenLockedSignMap: THREE.CanvasTexture;
+  hubFloorMap: THREE.CanvasTexture;
+  hubMapSignMap: THREE.CanvasTexture;
+  portalHospitalSignMap: THREE.CanvasTexture;
+  portalManorSignMap: THREE.CanvasTexture;
+  portalLabSignMap: THREE.CanvasTexture;
+  corridorWardSignMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   fogSpriteMap: THREE.CanvasTexture;
   ecgCanvas: HTMLCanvasElement;
@@ -418,6 +424,78 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
     '#e9a982',
   );
 
+  // v0.3 Spatial-Folding Hub Lobby & Theme Portal Signage
+  const hubFloorCanvas = document.createElement('canvas');
+  hubFloorCanvas.width = 512;
+  hubFloorCanvas.height = 512;
+  const hCtx = hubFloorCanvas.getContext('2d')!;
+  hCtx.fillStyle = '#252b2a';
+  hCtx.fillRect(0, 0, 512, 512);
+  for (let ty = 0; ty < 4; ty++) {
+    for (let tx = 0; tx < 4; tx++) {
+      const h = hash2d(tx + 9, ty + 17);
+      const v = (tx + ty) % 2 === 0 ? 54 : 46;
+      const j = Math.round((h - 0.5) * 10);
+      hCtx.fillStyle = `rgb(${v + j}, ${v + j + 4}, ${v + j + 2})`;
+      hCtx.fillRect(tx * 128 + 3, ty * 128 + 3, 122, 122);
+      if (h > 0.55) {
+        hCtx.fillStyle = 'rgba(18, 22, 20, 0.25)';
+        hCtx.fillRect(tx * 128 + 10, ty * 128 + 10, 108, 108);
+      }
+    }
+  }
+  // Subtle wheel tracks & dust marks
+  hCtx.strokeStyle = 'rgba(18, 20, 19, 0.35)';
+  hCtx.lineWidth = 6;
+  hCtx.beginPath();
+  hCtx.moveTo(0, 210);
+  hCtx.lineTo(512, 228);
+  hCtx.moveTo(0, 260);
+  hCtx.lineTo(512, 276);
+  hCtx.stroke();
+  const hubFloorMap = configureTexture(new THREE.CanvasTexture(hubFloorCanvas), maxAniso, true, 4, 2);
+
+  const hubMapSignMap = createSignTexture(
+    maxAniso,
+    '#1b2321',
+    '#7c948b',
+    '驚魂館 ‧ 空間折疊總大廳',
+    '01 廢棄醫院（開放） · 02 古宅深院 · 03 地下實驗室',
+    '#e8f0ec',
+  );
+  const portalHospitalSignMap = createSignTexture(
+    maxAniso,
+    '#0e2920',
+    '#34d399',
+    '01 廢棄醫院',
+    '空間折疊長廊接入 · 營運開放',
+    '#6ee7b7',
+  );
+  const portalManorSignMap = createSignTexture(
+    maxAniso,
+    '#291f14',
+    '#b47c2a',
+    '02 古宅深院',
+    '空間折疊封鎖 · 待現金與口碑解鎖',
+    '#f6c978',
+  );
+  const portalLabSignMap = createSignTexture(
+    maxAniso,
+    '#1b1e29',
+    '#6085a8',
+    '03 地下實驗室',
+    '空間折疊封鎖 · 高階主題預留',
+    '#9ec5e8',
+  );
+  const corridorWardSignMap = createSignTexture(
+    maxAniso,
+    '#122922',
+    '#4d8f78',
+    '→ 醫院長廊轉角',
+    '沿折線通道前行 ‧ 進入廢棄醫院本館',
+    '#b5e6d3',
+  );
+
   const contactShadowMap = createContactShadowTexture();
   const fogSpriteMap = createFogSpriteTexture();
 
@@ -441,6 +519,12 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
     pharmacySignMap,
     archiveSignMap,
     linenLockedSignMap,
+    hubFloorMap,
+    hubMapSignMap,
+    portalHospitalSignMap,
+    portalManorSignMap,
+    portalLabSignMap,
+    corridorWardSignMap,
     contactShadowMap,
     fogSpriteMap,
     ecgCanvas,
@@ -459,6 +543,12 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
       pharmacySignMap.dispose();
       archiveSignMap.dispose();
       linenLockedSignMap.dispose();
+      hubFloorMap.dispose();
+      hubMapSignMap.dispose();
+      portalHospitalSignMap.dispose();
+      portalManorSignMap.dispose();
+      portalLabSignMap.dispose();
+      corridorWardSignMap.dispose();
       contactShadowMap.dispose();
       fogSpriteMap.dispose();
       ecgTexture.dispose();

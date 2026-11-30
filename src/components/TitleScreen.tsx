@@ -32,7 +32,7 @@ export function TitleScreen({
         <TitleEmblemSvg className="w-full max-w-[400px]" />
 
         <p className="text-sm md:text-[15px] leading-relaxed text-[#b5c7bf] max-w-sm">
-          站在經營者視角，透過監視鏡頭與全景俯視觀察遊客反應、安排場次空檔施工升級，逐步打通廢棄醫院的驚嚇機關與密室動線。
+          以空間折疊技術打造的多主題驚魂中轉大廳：遊客於總大廳登記領證、推開冷綠折疊門步入醫院長廊，您則從監控鏡頭觀察反應並於空檔施工升級。
         </p>
 
         <div className="flex flex-wrap items-center gap-3 pt-1">

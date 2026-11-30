@@ -9,6 +9,8 @@ export type VenueStatus =
 export type BalanceState = '剛好' | '太嚇' | '太卡';
 
 export type RoomId =
+  | 'hub'
+  | 'entry_corridor'
   | 'lobby'
   | 'corridor'
   | 'ward'
@@ -20,7 +22,8 @@ export type RoomId =
 
 export type CameraPresetId =
   | 'overview'
-  | 'cam_lobby'
+  | 'cam_hub'
+  | 'cam_entry_corridor'
   | 'cam_corridor'
   | 'cam_ward_icu'
   | 'cam_pharmacy'

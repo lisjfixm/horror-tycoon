@@ -383,9 +383,9 @@ export function ManagementDrawer({
 
               {/* Dual-Threshold Venue Expansion Blueprint */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-[#eef5f2]">多館連鎖與後續擴充藍圖（現金＋口碑雙門檻）</h3>
-                  <span className="text-xs text-[#839b92]">第一館為純機械機關，後期館開放 NPC 演員與後台動線</span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-sm font-semibold text-[#eef5f2]">空間折疊主題門與後續擴充藍圖（現金＋口碑雙門檻）</h3>
+                  <span className="text-xs text-[#839b92]">總大廳各主題門對應獨立折疊場域，達標後可逐步解封</span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {EXPANSION_BLUEPRINTS.map((v) => {

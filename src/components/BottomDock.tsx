@@ -47,7 +47,7 @@ export function BottomDock({
   return (
     <div className="fixed inset-x-0 bottom-3 z-20 flex justify-center px-3 pointer-events-none">
       <div
-        className="flex flex-col items-center max-w-[1360px]"
+        className="flex flex-col items-center max-w-[1410px]"
         style={{
           transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
           transform: collapsed ? 'translateY(calc(100% - 26px))' : 'translateY(0)',
@@ -68,7 +68,7 @@ export function BottomDock({
 
         {/* Unified Horizontal Control Dock */}
         <div
-          className="pointer-events-auto w-full rounded-md border border-[#243731] px-2.5 py-2 shadow-2xl flex flex-wrap xl:flex-nowrap items-center justify-center gap-x-2.5 gap-y-1.5"
+          className="pointer-events-auto w-full rounded-md border border-[#243731] px-2 py-2 shadow-2xl flex flex-wrap xl:flex-nowrap items-center justify-center gap-x-2 gap-y-1.5"
           style={{ backgroundColor: 'rgba(10, 15, 14, 0.95)' }}
         >
           {/* Zone 1: Camera Presets (Free-roam Overview + Fixed Security Cams) */}
@@ -82,7 +82,7 @@ export function BottomDock({
                   onClick={() => onSelectCamera(cam.id)}
                   aria-pressed={active}
                   title={`${cam.code} ${cam.label}`}
-                  className={`inline-flex items-center gap-1 px-2 py-1.5 rounded text-xs transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1 px-1.5 py-1.5 rounded text-[11px] transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-[#1e3a32] text-[#6ee7b7] border border-[#34d399]/60 font-medium'
                       : 'bg-[#131d1a] text-[#9eb5ac] hover:text-[#eef5f2] hover:bg-[#1a2824] border border-transparent'

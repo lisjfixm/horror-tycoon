@@ -18,6 +18,11 @@ import type {
   UpgradeDef,
   VenueMetrics,
 } from './types';
+import {
+  getCollisionWalls,
+  GUEST_COLLISION_RADIUS,
+  resolveWallCollisions,
+} from './walls';
 
 export const SAVE_STORAGE_PREFIX = 'haunt_tycoon_save_slot_';
 
@@ -205,10 +210,10 @@ export function createTourGroup(
       boldness: 0.25 + r1.value * 0.72,
       puzzleSkill: 0.35 + r2.value * 0.62,
       curiosity: 0.3 + r3.value * 0.68,
-      x: -9.5 + (i % 2) * 0.75,
-      z: 6.8 + Math.floor(i / 2) * 0.55,
+      x: -3.8 + (i % 2) * 0.85,
+      z: 24.1 - Math.floor(i / 2) * 0.45,
       rotationY: Math.PI,
-      speed: 2.05 + (i % 3) * 0.14,
+      speed: 2.15 + (i % 3) * 0.14,
       waypointIndex: 0,
       action: 'walking',
       actionTimer: 0,
@@ -219,7 +224,7 @@ export function createTourGroup(
       satisfactionContrib: 0,
       hasFlashlight: i === 0 || r3.value > 0.45,
       flashPulse: 0,
-      currentRoom: 'lobby',
+      currentRoom: 'hub',
       exited: false,
     });
   }
@@ -654,6 +659,7 @@ export function stepSimulation(
 
   // Active running or scheduled stopping state
   const waypoints = buildTourWaypoints(metrics.linenUnlocked, metrics.hiddenRoomUnlocked);
+  const collisionWalls = getCollisionWalls(metrics.linenUnlocked, metrics.hiddenRoomUnlocked);
   const props: PropTriggerState = { ...state.props };
   let seed = state.rngSeed;
 
@@ -720,14 +726,24 @@ export function stepSimulation(
     const wp = waypoints[Math.min(g.waypointIndex, waypoints.length - 1)];
     g.currentRoom = wp.room;
 
-    // Offset each guest slightly around waypoint so they form a natural cluster rather than overlapping
+    // Offset each guest slightly around waypoint so they form a natural cluster without clipping doorways or walls
     const angle = (idx / Math.max(1, state.guests.length)) * Math.PI * 2;
-    const spread = wp.actionHint === 'linen_scare' ? 0.35 : 0.72;
-    const targetX = wp.x + Math.cos(angle) * spread;
-    const targetZ = wp.z + Math.sin(angle) * spread;
+    const spread = wp.doorway
+      ? 0.14
+      : wp.actionHint === 'linen_scare' || wp.room === 'entry_corridor'
+        ? 0.24
+        : 0.46;
+    const rawTargetX = wp.x + Math.cos(angle) * spread;
+    const rawTargetZ = wp.z + Math.sin(angle) * spread;
+    const safeTarget = resolveWallCollisions(
+      rawTargetX,
+      rawTargetZ,
+      GUEST_COLLISION_RADIUS,
+      collisionWalls,
+    );
 
-    const dx = targetX - g.x;
-    const dz = targetZ - g.z;
+    const dx = safeTarget.x - g.x;
+    const dz = safeTarget.z - g.z;
     const dist = Math.hypot(dx, dz);
 
     // Handle active dwell/action timer at waypoint
@@ -757,12 +773,20 @@ export function stepSimulation(
       return g;
     }
 
-    // Move toward target waypoint
+    // Move toward target waypoint with circle-vs-AABB wall collision resolution
     if (dist > 0.2) {
       const moveSpeed = g.action === 'fleeing' ? g.speed * 1.45 : g.speed;
       const step = Math.min(dist, moveSpeed * dt);
-      g.x += (dx / dist) * step;
-      g.z += (dz / dist) * step;
+      const nextX = g.x + (dx / dist) * step;
+      const nextZ = g.z + (dz / dist) * step;
+      const resolved = resolveWallCollisions(
+        nextX,
+        nextZ,
+        GUEST_COLLISION_RADIUS,
+        collisionWalls,
+      );
+      g.x = resolved.x;
+      g.z = resolved.z;
       g.rotationY = Math.atan2(dx, dz);
       if (g.action !== 'fleeing') {
         g.action = 'walking';

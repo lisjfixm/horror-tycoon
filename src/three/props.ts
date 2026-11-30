@@ -843,3 +843,240 @@ export function buildGuestActor(
     },
   };
 }
+
+/**
+ * Subtle chromatic-dispersion spatial-folding seam shader (iridescent edge refraction,
+ * grounded in gritty architectural horror rather than neon sci-fi).
+ */
+export function createSpatialSeamMaterial(accentHex: number): THREE.ShaderMaterial {
+  const accent = new THREE.Color(accentHex);
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uAccent: { value: accent },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uAccent;
+      varying vec2 vUv;
+      void main() {
+        float wave = sin(vUv.y * 14.0 - uTime * 1.8 + vUv.x * 6.0) * 0.5 + 0.5;
+        float disp = sin(vUv.y * 22.0 + uTime * 1.1) * 0.14;
+        // Faint prismatic chromatic dispersion blended with theme hue
+        vec3 chroma = vec3(
+          uAccent.r + disp * 0.45,
+          uAccent.g + sin(uTime * 0.9 + vUv.y * 8.0) * 0.1,
+          uAccent.b - disp * 0.45 + 0.08
+        );
+        float edgeMask = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x);
+        float alpha = (0.34 + wave * 0.22) * (0.65 + 0.35 * edgeMask);
+        gl_FragColor = vec4(clamp(chroma, 0.0, 1.0), alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
+export interface SpatialPortalOptions {
+  accentHex: number;
+  signTexture: THREE.CanvasTexture;
+  locked: boolean;
+  secondaryAccentHex?: number;
+}
+
+/**
+ * Composite 11-part Spatial-Folding Theme Entrance Portal Door:
+ * Heavy weathered architectural doorframe + subtly bent spatial-folding wall ribs +
+ * iridescent chromatic dispersion seam + header sign + side bin/rack + optional locked barricade.
+ */
+export function buildSpatialFoldPortal(
+  mats: SharedMaterials,
+  opts: SpatialPortalOptions,
+): { group: THREE.Group; seamMat: THREE.ShaderMaterial } {
+  const g = new THREE.Group();
+  const seamMat = createSpatialSeamMaterial(opts.accentHex);
+
+  // Heavy steel-and-timber door jambs & lintel
+  const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.55, 0.36), mats.darkSteel);
+  jambL.position.set(-1.12, 1.275, 0);
+  jambL.castShadow = true;
+  g.add(jambL);
+
+  const jambR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.55, 0.36), mats.darkSteel);
+  jambR.position.set(1.12, 1.275, 0);
+  jambR.castShadow = true;
+  g.add(jambR);
+
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.28, 0.4), mats.darkSteel);
+  lintel.position.set(0, 2.55, 0);
+  lintel.castShadow = true;
+  g.add(lintel);
+
+  // Subtly bent wall-fold architectural ribs flanking doorframe (visual language of Spatial Folding)
+  for (const side of [-1, 1]) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 1.32, 0.05, 0.16),
+      new THREE.Vector3(side * 1.24, 0.9, 0.22),
+      new THREE.Vector3(side * 1.38, 1.85, 0.18),
+      new THREE.Vector3(side * 1.26, 2.68, 0.16),
+    ]);
+    const ribGeo = new THREE.TubeGeometry(curve, 14, 0.035, 6, false);
+    const rib = new THREE.Mesh(ribGeo, mats.rustMetal);
+    g.add(rib);
+  }
+
+  // Iridescent chromatic dispersion edge strips along interior jambs & top
+  const seamStripSideGeo = new THREE.PlaneGeometry(0.11, 2.42);
+  const seamL = new THREE.Mesh(seamStripSideGeo, seamMat);
+  seamL.position.set(-0.98, 1.22, 0.185);
+  seamL.renderOrder = 4;
+  g.add(seamL);
+
+  const seamR = new THREE.Mesh(seamStripSideGeo, seamMat);
+  seamR.position.set(0.98, 1.22, 0.185);
+  seamR.renderOrder = 4;
+  g.add(seamR);
+
+  const seamTop = new THREE.Mesh(new THREE.PlaneGeometry(2.08, 0.1), seamMat);
+  seamTop.position.set(0, 2.38, 0.185);
+  seamTop.renderOrder = 4;
+  g.add(seamTop);
+
+  // Subtle accent rim LED strip on lintel (cold green / warm amber / cold cyan-red)
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: opts.accentHex,
+    emissive: opts.accentHex,
+    emissiveIntensity: opts.locked ? 0.55 : 1.35,
+    roughness: 0.3,
+  });
+  const rimBar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.045, 0.045), accentMat);
+  rimBar.position.set(0, 2.46, 0.22);
+  g.add(rimBar);
+
+  if (opts.secondaryAccentHex) {
+    const secMat = new THREE.MeshStandardMaterial({
+      color: opts.secondaryAccentHex,
+      emissive: opts.secondaryAccentHex,
+      emissiveIntensity: 0.65,
+      roughness: 0.3,
+    });
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.12, 10), secMat);
+    beacon.position.set(1.12, 2.75, 0.16);
+    g.add(beacon);
+  }
+
+  // Header sign plaque
+  const signMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.95, 0.72),
+    new THREE.MeshStandardMaterial({ map: opts.signTexture, roughness: 0.55, metalness: 0.06 }),
+  );
+  signMesh.position.set(0, 2.98, 0.22);
+  g.add(signMesh);
+
+  if (opts.locked) {
+    // Sealed dark industrial door leaf
+    const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.96, 2.4, 0.1), mats.darkWood);
+    doorLeaf.position.set(0, 1.2, -0.02);
+    g.add(doorLeaf);
+
+    // Door handle
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.08), mats.rustMetal);
+    handle.position.set(0.75, 1.12, 0.06);
+    g.add(handle);
+
+    // Diagonal wooden barricade planks
+    const plank1 = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.18, 0.06), mats.agedWood);
+    plank1.position.set(0, 1.48, 0.16);
+    plank1.rotation.z = 0.14;
+    g.add(plank1);
+
+    const plank2 = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.18, 0.06), mats.agedWood);
+    plank2.position.set(0, 0.92, 0.17);
+    plank2.rotation.z = -0.11;
+    g.add(plank2);
+
+    // Front steel barricade stanchion
+    const barPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.85, 8), mats.rustMetal);
+    barPostL.position.set(-0.9, 0.425, 0.62);
+    g.add(barPostL);
+    const barPostR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.85, 8), mats.rustMetal);
+    barPostR.position.set(0.9, 0.425, 0.62);
+    g.add(barPostR);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.11, 0.04), mats.rustMetal);
+    rail.position.set(0, 0.72, 0.62);
+    g.add(rail);
+  } else {
+    // Open heavy door swung slightly inward on left hinge
+    const openLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.82, 2.38, 0.08), mats.darkSteel);
+    openLeaf.position.set(-1.02, 1.19, -0.45);
+    openLeaf.rotation.y = Math.PI / 2.25;
+    g.add(openLeaf);
+  }
+
+  // Door-side metal waste bin (rich peripheral clutter)
+  const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.46, 10), mats.darkSteel);
+  bin.position.set(1.52, 0.23, 0.34);
+  g.add(bin);
+
+  return { group: g, seamMat };
+}
+
+/** Composite 4-part vintage industrial hanging lamp for the Central Hub Lobby */
+export function buildHubPendantLamp(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.75, 6), mats.darkSteel);
+  cord.position.set(0, 0.375, 0);
+  g.add(cord);
+
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.18, 14, 1, true), mats.rustMetal);
+  shade.position.set(0, -0.02, 0);
+  g.add(shade);
+
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), mats.warmEmissive);
+  bulb.position.set(0, -0.09, 0);
+  g.add(bulb);
+
+  return g;
+}
+
+/** Composite narrow corridor utility shelf with specimen jars, call-box & folders */
+export function buildCorridorSpecimenShelf(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.35, 0.34), mats.rustMetal);
+  frame.position.set(0, 0.675, 0);
+  frame.castShadow = true;
+  g.add(frame);
+
+  const jarMat = new THREE.MeshStandardMaterial({
+    color: 0x62b895,
+    emissive: 0x1e5c45,
+    emissiveIntensity: 0.45,
+    roughness: 0.22,
+  });
+
+  for (let i = 0; i < 3; i++) {
+    const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.24, 10), jarMat);
+    jar.position.set(-0.28 + i * 0.28, 1.48, 0);
+    g.add(jar);
+  }
+
+  // Wall chart clipboard + call button panel beside shelf
+  const callBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, 0.05), mats.chromeMetal);
+  callBox.position.set(0.62, 1.32, -0.14);
+  g.add(callBox);
+  const callLed = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), mats.redEmissive);
+  callLed.position.set(0.62, 1.38, -0.11);
+  g.add(callLed);
+
+  return g;
+}
+

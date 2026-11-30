@@ -60,7 +60,7 @@ export function TitleEmblemSvg({ className = 'w-full max-w-md' }: IconProps) {
         letterSpacing="0.12em"
         style={{ fontFamily: '"Noto Sans TC", sans-serif' }}
       >
-        第一館 ‧ 一九八四廢棄醫院經營模擬
+        空間折疊總大廳 ‧ 第一館廢棄醫院經營模擬
       </text>
     </svg>
   );

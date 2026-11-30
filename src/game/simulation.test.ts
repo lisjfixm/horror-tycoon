@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { buildTourWaypoints } from './catalog';
 import {
   canPurchaseUpgrade,
   computeVenueMetrics,
@@ -15,6 +16,12 @@ import {
   stepSimulation,
   type StorageLike,
 } from './simulation';
+import {
+  circleIntersectsAnyWall,
+  getCollisionWalls,
+  GUEST_COLLISION_RADIUS,
+  segmentIntersectsAnyWall,
+} from './walls';
 
 class MemoryStorage implements StorageLike {
   private data = new Map<string, string>();
@@ -96,21 +103,31 @@ test('upgrade prerequisites and special slot locks are enforced', () => {
 
 test('graceful stop waits for current tour group to finish with zero compensation penalty', () => {
   let state = createInitialGameState(777);
+  assert.equal(state.guests[0].currentRoom, 'hub');
   state.speedMultiplier = 4;
   state = requestGracefulStop(state);
   assert.equal(state.venueStatus, 'stopping');
 
-  // Step simulation until the tour group finishes cleanly
+  // Step simulation until the tour group traverses Hub -> Bent Entry Corridor -> Hospital -> Archive
   let settledCount = 0;
-  for (let i = 0; i < 600; i++) {
+  let minCorrX = Infinity;
+  let maxCorrX = -Infinity;
+  for (let i = 0; i < 1600; i++) {
     state = stepSimulation(state, 0.05, {
       onSessionSettled: () => {
         settledCount += 1;
       },
     });
+    for (const g of state.guests) {
+      if (!g.exited && g.currentRoom === 'entry_corridor') {
+        minCorrX = Math.min(minCorrX, g.x);
+        maxCorrX = Math.max(maxCorrX, g.x);
+      }
+    }
     if (state.venueStatus === 'construction') break;
   }
 
+  assert.ok(maxCorrX - minCorrX >= 3.0, 'entry_corridor should bend laterally to block direct sightlines');
   assert.equal(settledCount, 1);
   assert.equal(state.venueStatus, 'construction');
   assert.equal(state.reports.length, 1);
@@ -156,4 +173,83 @@ test('4-slot save system persists and restores auto and manual slots accurately'
   assert.equal(loaded.cash, 2340);
   assert.equal(loaded.reputation, 64);
   assert.equal(loaded.ticketPrice, 220);
+});
+
+test('tour waypoints and simulated guest trajectories never clip any wall or major counter', () => {
+  const configs: Array<{ name: string; linen: boolean; hidden: boolean; upgrades: string[] }> = [
+    { name: 'base venue', linen: false, hidden: false, upgrades: [] },
+    {
+      name: 'fully unlocked venue (linen + hidden room)',
+      linen: true,
+      hidden: true,
+      upgrades: ['scare_linen_room', 'special_hidden_room', 'guide_corridor_signs'],
+    },
+  ];
+
+  for (const cfg of configs) {
+    const walls = getCollisionWalls(cfg.linen, cfg.hidden);
+    const waypoints = buildTourWaypoints(cfg.linen, cfg.hidden);
+
+    // 1. Every consecutive waypoint segment must be 100% free of wall/counter intersections
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const a = waypoints[i];
+      const b = waypoints[i + 1];
+      const hit = segmentIntersectsAnyWall(a.x, a.z, b.x, b.z, GUEST_COLLISION_RADIUS, walls);
+      assert.equal(
+        hit,
+        null,
+        `${cfg.name}: waypoint ${i} (${a.x},${a.z}) -> ${i + 1} (${b.x},${b.z}) clipped ${hit?.id}`,
+      );
+    }
+
+    // 2. Simulate full tour from spawn to exit and verify no guest ever overlaps or crosses a wall
+    let state = createInitialGameState(2026);
+    if (cfg.upgrades.length > 0) {
+      state = executeForcedStop(state).nextState;
+      state.purchasedUpgrades = cfg.upgrades;
+      state = resumeOperations(state);
+    }
+    state.speedMultiplier = 2;
+    state = requestGracefulStop(state);
+
+    let settled = false;
+    for (let tick = 0; tick < 3600; tick++) {
+      const prevPositions = new Map(state.guests.map((g) => [g.id, { x: g.x, z: g.z, exited: g.exited }]));
+      state = stepSimulation(state, 0.05, {
+        onSessionSettled: () => {
+          settled = true;
+        },
+      });
+
+      for (const g of state.guests) {
+        if (g.exited) continue;
+        const overlap = circleIntersectsAnyWall(g.x, g.z, GUEST_COLLISION_RADIUS, walls, 0.015);
+        assert.equal(
+          overlap,
+          null,
+          `${cfg.name} tick ${tick}: guest ${g.id} at (${g.x.toFixed(2)},${g.z.toFixed(2)}) overlapped ${overlap?.id}`,
+        );
+        const prev = prevPositions.get(g.id);
+        if (prev && !prev.exited) {
+          const cross = segmentIntersectsAnyWall(
+            prev.x,
+            prev.z,
+            g.x,
+            g.z,
+            0.05,
+            walls,
+          );
+          assert.equal(
+            cross,
+            null,
+            `${cfg.name} tick ${tick}: guest ${g.id} crossed ${cross?.id} from (${prev.x.toFixed(2)},${prev.z.toFixed(2)}) to (${g.x.toFixed(2)},${g.z.toFixed(2)})`,
+          );
+        }
+      }
+
+      if (settled) break;
+    }
+
+    assert.equal(settled, true, `${cfg.name}: tour group should complete and settle cleanly`);
+  }
 });
