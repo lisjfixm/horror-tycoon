@@ -1,0 +1,1214 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CAMERA_PRESETS } from '../game/catalog';
+import { computeVenueMetrics } from '../game/simulation';
+import type {
+  AppMode,
+  CameraPresetId,
+  GameState,
+  GuestScreenProjection,
+} from '../game/types';
+import {
+  buildArchiveDeskWithRecorder,
+  buildBedsideCabinet,
+  buildDeadCourtyardTree,
+  buildFilingCabinet,
+  buildGuestActor,
+  buildHospitalBed,
+  buildIcuMonitor,
+  buildIvStand,
+  buildLinenCart,
+  buildMechanicalPopupRig,
+  buildMedicineShelf,
+  buildOxygenTank,
+  buildPharmacyCounter,
+  buildReceptionDesk,
+  buildWaitingBench,
+  buildWheelchair,
+  createSharedMaterials,
+  type GuestRig,
+  type SharedMaterials,
+} from './props';
+import {
+  createHospitalTextures,
+  drawEcgMonitorFrame,
+  type HospitalTextureSet,
+} from './textures';
+
+const _vec3A = new THREE.Vector3();
+const _vec3B = new THREE.Vector3();
+const _mat4 = new THREE.Matrix4();
+const _quat = new THREE.Quaternion();
+const _scale = new THREE.Vector3();
+const _euler = new THREE.Euler();
+const _color = new THREE.Color();
+
+function detectSoftwareWebGL(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+export interface HospitalSceneCallbacks {
+  getState: () => GameState;
+  getMode: () => AppMode;
+  onTickSimulation: (dt: number) => void;
+  onProjectionsUpdate: (projections: GuestScreenProjection[]) => void;
+}
+
+export class HospitalSceneController {
+  private container: HTMLElement;
+  private callbacks: HospitalSceneCallbacks;
+  private isSoftwareGl: boolean;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private controls: OrbitControls;
+  private textures: HospitalTextureSet;
+  private mats: SharedMaterials;
+
+  // Dynamic lights (<= 1 shadow caster + <= 5 unshadowed point lights)
+  private keyLight!: THREE.DirectionalLight;
+  private corridorLight!: THREE.PointLight;
+  private icuLight!: THREE.PointLight;
+  private lobbyWarmLight!: THREE.PointLight;
+  private archiveWarmLight!: THREE.PointLight;
+  private archiveFlashLight!: THREE.PointLight;
+
+  // Animated world props
+  private wheelchair!: THREE.Group;
+  private pharmacyVial!: THREE.Mesh;
+  private pharmacyDrawer!: THREE.Mesh;
+  private linenPopupRig!: THREE.Group;
+  private linenBarricade!: THREE.Group;
+  private hiddenRoomBulkhead!: THREE.Mesh;
+  private hiddenRoomGroup!: THREE.Group;
+  private souvenirBooth!: THREE.Group;
+  private reelLeft!: THREE.Mesh;
+  private reelRight!: THREE.Mesh;
+  private archiveShadowFigure!: THREE.Group;
+
+  // Ground-level drifting fog particles (pooled meshes)
+  private fogSprites: { mesh: THREE.Mesh; baseX: number; baseZ: number; phase: number; speed: number }[] = [];
+
+  // Guest 3D actor pool keyed by guest.id
+  private guestRigs = new Map<string, GuestRig>();
+
+  // Camera transition state
+  private desiredCamPos = new THREE.Vector3(0, 20.5, 19.5);
+  private desiredCamTarget = new THREE.Vector3(0, 0.5, 0.5);
+  private transitioningCam = false;
+  private currentPreset: CameraPresetId = 'overview';
+
+  // Keyboard panning
+  private keysHeld = new Set<string>();
+
+  // Loop & timing
+  private frameId = 0;
+  private disposed = false;
+  private lastTimestamp = 0;
+  private elapsed = 0;
+  private ecgAccum = 0;
+  private projAccum = 0;
+
+  // Bound event listeners
+  private resizeObserver: ResizeObserver;
+  private onKeyDownBound: (e: KeyboardEvent) => void;
+  private onKeyUpBound: (e: KeyboardEvent) => void;
+  private onBlurBound: () => void;
+
+  constructor(container: HTMLElement, callbacks: HospitalSceneCallbacks) {
+    this.container = container;
+    this.callbacks = callbacks;
+    this.isSoftwareGl = detectSoftwareWebGL();
+
+    const width = Math.max(container.clientWidth, 320);
+    const height = Math.max(container.clientHeight, 240);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(width, height);
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.container.appendChild(this.renderer.domElement);
+
+    // Scene + Horizon-matched FogExp2
+    this.scene = new THREE.Scene();
+    const bgHex = 0x090f0e;
+    this.scene.background = new THREE.Color(bgHex);
+    this.scene.fog = new THREE.FogExp2(bgHex, 0.018);
+
+    // Mandatory Studio PBR RoomEnvironment (same on all devices)
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    // Camera
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 140);
+    this.camera.position.set(16, 17, 21);
+
+    // OrbitControls
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = !this.isSoftwareGl;
+    this.controls.dampingFactor = 0.07;
+    this.controls.maxPolarAngle = Math.PI * 0.44;
+    this.controls.minPolarAngle = 0.25;
+    this.controls.minDistance = 6;
+    this.controls.maxDistance = 36;
+    this.controls.target.set(0, 0.5, 0.5);
+    this.controls.addEventListener('start', () => {
+      // Cancel scripted camera transition immediately when user interacts
+      this.transitioningCam = false;
+    });
+
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    this.textures = createHospitalTextures(maxAniso);
+    this.mats = createSharedMaterials(this.textures.contactShadowMap);
+
+    this.setupLighting();
+    this.buildArchitectureAndRooms();
+    this.buildInstancedClutter();
+    this.buildFogParticles();
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    // ResizeObserver
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(this.container);
+
+    // Window keyboard controls (WASD / Arrows for management camera pan)
+    this.onKeyDownBound = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        this.keysHeld.add(k);
+        this.transitioningCam = false;
+      }
+    };
+    this.onKeyUpBound = (e: KeyboardEvent) => {
+      this.keysHeld.delete(e.key.toLowerCase());
+    };
+    this.onBlurBound = () => {
+      this.keysHeld.clear();
+    };
+    window.addEventListener('keydown', this.onKeyDownBound);
+    window.addEventListener('keyup', this.onKeyUpBound);
+    window.addEventListener('blur', this.onBlurBound);
+
+    // WebGL context loss guard
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+    });
+
+    this.lastTimestamp = performance.now();
+    this.tick();
+  }
+
+  private setupLighting(): void {
+    // Cool sky/ground hemisphere fill for hospital atmosphere
+    const hemi = new THREE.HemisphereLight(0x88b3a6, 0x1b2421, 0.82);
+    this.scene.add(hemi);
+
+    // Primary directional key light (slight warm/moonlit contrast, single shadow caster)
+    this.keyLight = new THREE.DirectionalLight(0xd9f2e6, 1.35);
+    this.keyLight.position.set(14, 24, 16);
+    this.keyLight.castShadow = !this.isSoftwareGl;
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    const d = 20;
+    this.keyLight.shadow.camera.left = -d;
+    this.keyLight.shadow.camera.right = d;
+    this.keyLight.shadow.camera.top = d;
+    this.keyLight.shadow.camera.bottom = -d;
+    this.keyLight.shadow.camera.near = 2;
+    this.keyLight.shadow.camera.far = 55;
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.02;
+    this.scene.add(this.keyLight);
+
+    // Cold green corridor fluorescent point light
+    this.corridorLight = new THREE.PointLight(0x7be8be, 14, 18, 1.6);
+    this.corridorLight.position.set(0.5, 3.2, 3.8);
+    this.scene.add(this.corridorLight);
+
+    // ICU sterile cyan-green point light
+    this.icuLight = new THREE.PointLight(0x63d9c8, 10, 12, 1.7);
+    this.icuLight.position.set(5.0, 2.9, -2.0);
+    this.scene.add(this.icuLight);
+
+    // Warm yellow Reception desk lamp (warm-cool contrast)
+    this.lobbyWarmLight = new THREE.PointLight(0xffb85c, 12, 12, 1.6);
+    this.lobbyWarmLight.position.set(-8.0, 2.2, 4.6);
+    this.scene.add(this.lobbyWarmLight);
+
+    // Warm yellow Archive banker's lamp (signature focal warmth at finale)
+    this.archiveWarmLight = new THREE.PointLight(0xffb94d, 15, 13, 1.5);
+    this.archiveWarmLight.position.set(11.4, 2.2, -2.0);
+    this.scene.add(this.archiveWarmLight);
+
+    // Archive finale cold-white flash light (off by default, spikes on twist beat)
+    this.archiveFlashLight = new THREE.PointLight(0xd9f5ff, 0, 16, 1.4);
+    this.archiveFlashLight.position.set(11.0, 3.0, -3.5);
+    this.scene.add(this.archiveFlashLight);
+  }
+
+  private buildArchitectureAndRooms(): void {
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.textures.wallMap,
+      bumpMap: this.textures.wallBump,
+      bumpScale: 0.04,
+      roughness: 0.85,
+      metalness: 0.04,
+    });
+    const tileFloorMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.textures.tileMap,
+      bumpMap: this.textures.tileBump,
+      bumpScale: 0.025,
+      roughnessMap: this.textures.tileRoughness,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+    const cementFloorMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.textures.cementMap,
+      bumpMap: this.textures.cementBump,
+      bumpScale: 0.04,
+      roughness: 0.9,
+      metalness: 0.04,
+    });
+    const darkGroundMat = new THREE.MeshStandardMaterial({
+      color: 0x0c1311,
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+
+    // Extended surrounding night-courtyard ground plane (no floating void!)
+    const outerGround = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), darkGroundMat);
+    outerGround.rotation.x = -Math.PI / 2;
+    outerGround.position.y = -0.18;
+    outerGround.receiveShadow = true;
+    this.scene.add(outerGround);
+
+    // Concrete foundation slab
+    const foundation = new THREE.Mesh(
+      new THREE.BoxGeometry(27.2, 0.22, 19.6),
+      new THREE.MeshStandardMaterial({ color: 0x1e2624, roughness: 0.92 }),
+    );
+    foundation.position.set(1.0, -0.11, -0.4);
+    foundation.receiveShadow = true;
+    this.scene.add(foundation);
+
+    // === Room Floors (offset slightly on Y >= 0.02 to prevent Z-fighting) ===
+    // Main tiled zone: Lobby + Corridor + Ward + ICU + Pharmacy (X: -12..8, Z: -6..8)
+    const mainTileFloor = new THREE.Mesh(new THREE.PlaneGeometry(20, 14), tileFloorMat);
+    mainTileFloor.rotation.x = -Math.PI / 2;
+    mainTileFloor.position.set(-2, 0.005, 1);
+    mainTileFloor.receiveShadow = true;
+    this.scene.add(mainTileFloor);
+
+    // Cement zone: Linen Room + Archive Room (X: 8..14, Z: -6..8)
+    const eastCementFloor = new THREE.Mesh(new THREE.PlaneGeometry(6, 14), cementFloorMat);
+    eastCementFloor.rotation.x = -Math.PI / 2;
+    eastCementFloor.position.set(11, 0.008, 1);
+    eastCementFloor.receiveShadow = true;
+    this.scene.add(eastCementFloor);
+
+    // Hidden Specimen Room annex floor (X: -12..-6, Z: -10..-6)
+    const hiddenFloor = new THREE.Mesh(new THREE.PlaneGeometry(6, 4), cementFloorMat);
+    hiddenFloor.rotation.x = -Math.PI / 2;
+    hiddenFloor.position.set(-9, 0.008, -8);
+    hiddenFloor.receiveShadow = true;
+    this.scene.add(hiddenFloor);
+
+    // Helper for solid cutaway walls (grounded at y = 0) with crisp dark cutaway top-cap
+    const wallCapMat = new THREE.MeshStandardMaterial({
+      color: 0x161f1c,
+      roughness: 0.9,
+      metalness: 0.08,
+    });
+    const addWall = (x: number, z: number, w: number, d: number, h = 2.65) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+      m.position.set(x, h / 2, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.scene.add(m);
+
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.01, 0.05, d + 0.01), wallCapMat);
+      cap.position.set(x, h + 0.025, z);
+      this.scene.add(cap);
+    };
+
+    const wallThick = 0.22;
+    // Outer north back wall (Z = -6), with doorway to Hidden Room at X = -9
+    addWall(-11.0, -6, 2.0, wallThick);
+    addWall(-7.0, -6, 2.0, wallThick);
+    addWall(4.0, -6, 20.0, wallThick);
+
+    // Hidden room outer walls (X: -12..-6, Z: -10..-6)
+    addWall(-9.0, -10, 6.2, wallThick);
+    addWall(-12.0, -8, wallThick, 4.0);
+    addWall(-6.0, -8, wallThick, 4.0);
+
+    // Outer west wall (X = -12, Z = -6..8)
+    addWall(-12.0, 1.0, wallThick, 14.0);
+
+    // Outer east wall (X = 14, Z = -6..8), leaving Archive rear exit gap & corridor end window
+    addWall(14.0, 5.0, wallThick, 6.0);
+    addWall(14.0, -0.5, wallThick, 5.0);
+    // Low sill below rear exit / window
+    addWall(14.0, -5.0, wallThick, 2.0, 0.45);
+
+    // Front cutaway low skirt (Z = 8, height = 0.45 so management camera sees cleanly inside!)
+    addWall(-9.0, 8.0, 6.0, wallThick, 0.45);
+    addWall(1.0, 8.0, 14.0, wallThick, 0.35);
+    addWall(11.0, 8.0, 6.0, wallThick, 0.45);
+
+    // === Interior Room Partitions (with solid doorway jambs) ===
+    // Lobby <-> Corridor & Pharmacy divider (X = -6)
+    addWall(-6.0, 6.6, wallThick, 2.8); // south of corridor door
+    addWall(-6.0, 2.0, wallThick, 1.6); // north of corridor door
+    addWall(-6.0, -2.5, wallThick, 7.0); // separates Pharmacy & General Ward
+
+    // Corridor north wall (Z = 2) separating Ward, ICU, Pharmacy from Corridor
+    // Pharmacy door gap around X = -8.8
+    addWall(-11.0, 2.0, 2.0, wallThick);
+    addWall(-6.8, 2.0, 1.6, wallThick);
+    // General Ward door gap around X = -2.2
+    addWall(-4.6, 2.0, 2.8, wallThick);
+    addWall(0.6, 2.0, 2.8, wallThick);
+    // ICU door + observation glass window around X = 4.5..6.8
+    addWall(2.6, 2.0, 1.2, wallThick);
+    addWall(7.5, 2.0, 1.0, wallThick);
+    // ICU glass observation window framed solidly
+    const icuGlass = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.4, 0.06), this.mats.clearGlass);
+    icuGlass.position.set(5.6, 1.45, 2.0);
+    icuGlass.renderOrder = 3;
+    this.scene.add(icuGlass);
+    addWall(5.6, 2.0, 2.2, wallThick, 0.72); // window sill below ICU glass
+
+    // General Ward <-> ICU partition (X = 2, Z = -6..2)
+    addWall(2.0, -2.0, wallThick, 8.0);
+
+    // East partition (X = 8) separating Corridor/ICU from Linen Room & Archive Room
+    addWall(8.0, 6.8, wallThick, 2.4); // Linen entrance gap at Z = 4.2..5.4
+    addWall(8.0, 2.2, wallThick, 2.2);
+    addWall(8.0, -4.0, wallThick, 4.0); // Archive entrance gap at Z = -1.6..0.2
+
+    // Linen <-> Archive partition (Z = 2, X = 8..14)
+    addWall(11.0, 2.0, 6.0, wallThick);
+
+    // Overhead fluorescent ceiling fixtures (thin mounted rails visible at top of back walls)
+    const lampGeo = new THREE.BoxGeometry(1.6, 0.08, 0.16);
+    const fixturePositions: [number, number][] = [
+      [-9.0, 2.18],
+      [-2.5, 2.18],
+      [3.5, 2.18],
+      [-9.0, -5.82],
+      [-2.0, -5.82],
+      [5.0, -5.82],
+    ];
+    for (const [fx, fz] of fixturePositions) {
+      const tube = new THREE.Mesh(lampGeo, this.mats.coldFluorescent);
+      tube.position.set(fx, 2.42, fz);
+      this.scene.add(tube);
+    }
+
+    // Rusty corridor handrails mounted along north corridor wall
+    const handrailGeo = new THREE.CylinderGeometry(0.025, 0.025, 5.2, 8);
+    const rail1 = new THREE.Mesh(handrailGeo, this.mats.rustMetal);
+    rail1.rotation.z = Math.PI / 2;
+    rail1.position.set(-1.5, 0.95, 2.16);
+    this.scene.add(rail1);
+    const rail2 = new THREE.Mesh(handrailGeo, this.mats.rustMetal);
+    rail2.rotation.z = Math.PI / 2;
+    rail2.position.set(4.5, 0.95, 2.16);
+    this.scene.add(rail2);
+
+    // Overhead oxidized pipes along north corridor wall
+    const pipeGeo = new THREE.CylinderGeometry(0.04, 0.04, 19.5, 8);
+    const pipe = new THREE.Mesh(pipeGeo, this.mats.rustMetal);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set(-2.0, 2.52, 2.15);
+    this.scene.add(pipe);
+
+    // === Signage Plaques (Procedural CanvasTextures) ===
+    const addSign = (
+      tex: THREE.CanvasTexture,
+      x: number,
+      y: number,
+      z: number,
+      w: number,
+      h: number,
+      rotY = 0,
+    ) => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.55,
+          metalness: 0.05,
+        }),
+      );
+      m.position.set(x, y, z);
+      m.rotation.y = rotY;
+      this.scene.add(m);
+    };
+
+    addSign(this.textures.noticeBoardMap, -9.2, 1.72, 2.13, 1.9, 0.92, 0);
+    addSign(this.textures.exitSignMap, -4.6, 1.95, 2.13, 1.4, 0.65, 0);
+    addSign(this.textures.pharmacySignMap, -9.0, 1.88, -5.86, 1.7, 0.82, 0);
+    addSign(this.textures.archiveSignMap, 11.0, 1.88, -5.86, 1.7, 0.82, 0);
+
+    // === 1. 大門廳 / 接待處 (Lobby: X -12..-6, Z 2..8) ===
+    const desk = buildReceptionDesk(this.mats);
+    desk.position.set(-8.6, 0, 3.6);
+    this.scene.add(desk);
+
+    const bench1 = buildWaitingBench(this.mats);
+    bench1.position.set(-11.45, 0, 5.4);
+    bench1.rotation.y = Math.PI / 2;
+    this.scene.add(bench1);
+
+    const bench2 = buildWaitingBench(this.mats);
+    bench2.position.set(-7.1, 0, 6.7);
+    bench2.rotation.y = Math.PI;
+    this.scene.add(bench2);
+
+    // Coat rack near reception
+    const coatPole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.04, 1.72, 8),
+      this.mats.darkWood,
+    );
+    coatPole.position.set(-11.3, 0.86, 2.7);
+    this.scene.add(coatPole);
+    const abandonedCoat = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, 0.72, 10),
+      this.mats.hospitalBlanket,
+    );
+    abandonedCoat.position.set(-11.3, 1.25, 2.7);
+    this.scene.add(abandonedCoat);
+
+    // === 2. 主走廊 (Main Corridor: X -6..8, Z 2..6) ===
+    this.wheelchair = buildWheelchair(this.mats);
+    this.wheelchair.position.set(1.2, 0, 4.7);
+    this.wheelchair.rotation.y = -Math.PI / 2;
+    this.scene.add(this.wheelchair);
+
+    // Overturned corridor cart (static clutter)
+    const overturnedCart = buildLinenCart(this.mats);
+    overturnedCart.position.set(-3.8, 0.34, 5.5);
+    overturnedCart.rotation.z = Math.PI / 2.2;
+    overturnedCart.rotation.y = 0.4;
+    this.scene.add(overturnedCart);
+
+    // Exterior gloomy courtyard leafless tree visible past the east corridor end
+    const courtyardTree = buildDeadCourtyardTree(this.mats);
+    courtyardTree.position.set(17.5, -0.15, 3.5);
+    this.scene.add(courtyardTree);
+
+    // === 3. 一般病房 (General Ward: X -6..2, Z -6..2) ===
+    const bedPositions: [number, number][] = [
+      [-4.6, -4.2],
+      [-2.1, -4.2],
+      [0.4, -4.2],
+    ];
+    for (const [bx, bz] of bedPositions) {
+      const bed = buildHospitalBed(this.mats, true);
+      bed.position.set(bx, 0, bz);
+      this.scene.add(bed);
+
+      const cab = buildBedsideCabinet(this.mats);
+      cab.position.set(bx + 0.78, 0, bz - 0.52);
+      this.scene.add(cab);
+    }
+
+    const wardIv = buildIvStand(this.mats);
+    wardIv.position.set(-3.2, 0, -2.1);
+    this.scene.add(wardIv);
+
+    // === 4. 重症 / 隔離房 (ICU Room: X 2..8, Z -6..2) ===
+    const icuBed = buildHospitalBed(this.mats, false);
+    icuBed.position.set(5.0, 0, -3.6);
+    this.scene.add(icuBed);
+
+    const { group: monitorGroup } = buildIcuMonitor(this.mats, this.textures.ecgTexture);
+    monitorGroup.position.set(6.4, 0, -4.2);
+    monitorGroup.rotation.y = -0.5;
+    this.scene.add(monitorGroup);
+
+    const oxy1 = buildOxygenTank(this.mats);
+    oxy1.position.set(3.2, 0, -5.2);
+    this.scene.add(oxy1);
+
+    const oxy2 = buildOxygenTank(this.mats);
+    oxy2.position.set(3.6, 0, -5.2);
+    this.scene.add(oxy2);
+
+    const icuIv = buildIvStand(this.mats);
+    icuIv.position.set(3.8, 0, -3.2);
+    this.scene.add(icuIv);
+
+    const crashCart = buildBedsideCabinet(this.mats);
+    crashCart.scale.set(1.4, 1.05, 1.1);
+    crashCart.position.set(6.9, 0, -1.6);
+    this.scene.add(crashCart);
+
+    // === 5. 藥劑室 / 配藥房 (Pharmacy: X -12..-6, Z -6..2) ===
+    const shelf1 = buildMedicineShelf(this.mats);
+    shelf1.position.set(-11.4, 0, -3.8);
+    shelf1.rotation.y = Math.PI / 2;
+    this.scene.add(shelf1);
+
+    const shelf2 = buildMedicineShelf(this.mats);
+    shelf2.position.set(-11.4, 0, -0.8);
+    shelf2.rotation.y = Math.PI / 2;
+    this.scene.add(shelf2);
+
+    const shelf3 = buildMedicineShelf(this.mats);
+    shelf3.position.set(-6.6, 0, -3.6);
+    shelf3.rotation.y = -Math.PI / 2;
+    this.scene.add(shelf3);
+
+    const pharm = buildPharmacyCounter(this.mats);
+    pharm.group.position.set(-9.0, 0, -3.2);
+    this.scene.add(pharm.group);
+    this.pharmacyVial = pharm.slidingVial;
+    this.pharmacyDrawer = pharm.ajarDrawer;
+
+    // === 6. 雜物間 / 布草房 (Linen Room: X 8..14, Z 2..8) ===
+    const cart1 = buildLinenCart(this.mats);
+    cart1.position.set(10.0, 0, 3.3);
+    this.scene.add(cart1);
+
+    const cart2 = buildLinenCart(this.mats);
+    cart2.position.set(12.2, 0, 3.4);
+    cart2.rotation.y = 0.2;
+    this.scene.add(cart2);
+
+    const cart3 = buildLinenCart(this.mats);
+    cart3.position.set(10.8, 0, 6.6);
+    cart3.rotation.y = -0.15;
+    this.scene.add(cart3);
+
+    const cart4 = buildLinenCart(this.mats);
+    cart4.position.set(12.9, 0, 6.2);
+    cart4.rotation.y = Math.PI / 2;
+    this.scene.add(cart4);
+
+    // Mechanical pop-up scare rig concealed behind cart2/cloth stack until triggered
+    this.linenPopupRig = buildMechanicalPopupRig(this.mats);
+    this.linenPopupRig.position.set(12.4, -1.5, 4.7);
+    this.linenPopupRig.rotation.y = -Math.PI / 2;
+    this.linenPopupRig.visible = false;
+    this.scene.add(this.linenPopupRig);
+
+    // Construction barricade shown across Linen Room entrance until unlocked
+    this.linenBarricade = new THREE.Group();
+    const plank1 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 2.2), this.mats.agedWood);
+    plank1.position.set(8.0, 0.9, 4.6);
+    plank1.rotation.x = 0.14;
+    this.linenBarricade.add(plank1);
+    const plank2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 2.2), this.mats.agedWood);
+    plank2.position.set(8.0, 1.4, 4.6);
+    plank2.rotation.x = -0.12;
+    this.linenBarricade.add(plank2);
+    const lockSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.5, 0.72),
+      new THREE.MeshStandardMaterial({ map: this.textures.linenLockedSignMap, roughness: 0.7 }),
+    );
+    lockSign.position.set(7.86, 1.18, 4.6);
+    lockSign.rotation.y = -Math.PI / 2;
+    this.linenBarricade.add(lockSign);
+    this.scene.add(this.linenBarricade);
+
+    // === 7. 事故檔案室 (Accident Archive Room: X 8..14, Z -6..2) ===
+    // Two rows of composite filing cabinets
+    for (let i = 0; i < 4; i++) {
+      const cabBack = buildFilingCabinet(this.mats, i === 1 ? 2 : -1);
+      cabBack.position.set(9.1 + i * 1.15, 0, -5.35);
+      this.scene.add(cabBack);
+    }
+    for (let i = 0; i < 3; i++) {
+      const cabFront = buildFilingCabinet(this.mats, i === 2 ? 1 : -1);
+      cabFront.position.set(9.4 + i * 1.2, 0, 1.25);
+      cabFront.rotation.y = Math.PI;
+      this.scene.add(cabFront);
+    }
+
+    const archiveDesk = buildArchiveDeskWithRecorder(this.mats);
+    archiveDesk.group.position.set(11.1, 0, -2.0);
+    this.scene.add(archiveDesk.group);
+    this.reelLeft = archiveDesk.reelLeft;
+    this.reelRight = archiveDesk.reelRight;
+
+    // Finale shadowy figure behind rear filing cabinets (only appears during finale flash beat!)
+    this.archiveShadowFigure = new THREE.Group();
+    const shadowMat = new THREE.MeshStandardMaterial({ color: 0x050807, roughness: 0.95 });
+    const shBody = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 1.35, 10), shadowMat);
+    shBody.position.set(0, 0.68, 0);
+    this.archiveShadowFigure.add(shBody);
+    const shHead = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), shadowMat);
+    shHead.position.set(0, 1.52, 0);
+    this.archiveShadowFigure.add(shHead);
+    this.archiveShadowFigure.position.set(12.9, 0, -4.3);
+    this.archiveShadowFigure.visible = false;
+    this.scene.add(this.archiveShadowFigure);
+
+    // === 8. Special Hidden Specimen Room (North-West Annex: X -12..-6, Z -10..-6) ===
+    this.hiddenRoomBulkhead = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.5, 0.26), wallMat);
+    this.hiddenRoomBulkhead.position.set(-9.0, 1.25, -6.0);
+    this.scene.add(this.hiddenRoomBulkhead);
+
+    this.hiddenRoomGroup = new THREE.Group();
+    const specTable = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.85, 0.8), this.mats.darkSteel);
+    specTable.position.set(-9.0, 0.425, -8.8);
+    this.hiddenRoomGroup.add(specTable);
+    const jarMat = new THREE.MeshStandardMaterial({
+      color: 0x52c494,
+      emissive: 0x2a7a5c,
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+    });
+    for (let j = 0; j < 4; j++) {
+      const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.36, 10), jarMat);
+      jar.position.set(-9.85 + j * 0.56, 1.04, -8.8);
+      this.hiddenRoomGroup.add(jar);
+    }
+    this.hiddenRoomGroup.visible = false;
+    this.scene.add(this.hiddenRoomGroup);
+
+    // === 9. Souvenir Booth outside Archive Rear Exit (appears when biz_souvenir unlocked) ===
+    this.souvenirBooth = new THREE.Group();
+    const boothCounter = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.95, 0.65), this.mats.agedWood);
+    boothCounter.position.set(15.6, 0.475, -4.5);
+    this.souvenirBooth.add(boothCounter);
+    const boothCanopy = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.14, 0.9), this.mats.lampShadeWarm);
+    boothCanopy.position.set(15.6, 2.05, -4.5);
+    this.souvenirBooth.add(boothCanopy);
+    for (const bx of [14.75, 16.45]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.05, 8), this.mats.chromeMetal);
+      p.position.set(bx, 1.025, -4.5);
+      this.souvenirBooth.add(p);
+    }
+    this.souvenirBooth.visible = false;
+    this.scene.add(this.souvenirBooth);
+  }
+
+  /**
+   * InstancedMesh dense clutter:
+   * - 180 scattered medical charts, prescription slips & files on floors & desks
+   * - 150 pharmacy labeled bottles & medicine boxes packed across iron shelves
+   * - 80 floor rubble/debris & abandoned bits
+   */
+  private buildInstancedClutter(): void {
+    // 1. Scattered Papers & Medical Charts
+    const paperCount = 180;
+    const paperGeo = new THREE.PlaneGeometry(0.24, 0.32);
+    paperGeo.rotateX(-Math.PI / 2);
+    const paperMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.0,
+    });
+    const paperInst = new THREE.InstancedMesh(paperGeo, paperMat, paperCount);
+    paperInst.frustumCulled = false;
+
+    for (let i = 0; i < paperCount; i++) {
+      const r1 = Math.sin(i * 19.37) * 43758.5453;
+      const u1 = r1 - Math.floor(r1);
+      const r2 = Math.sin(i * 47.91) * 24634.6345;
+      const u2 = r2 - Math.floor(r2);
+      const r3 = Math.sin(i * 83.13) * 19384.2123;
+      const u3 = r3 - Math.floor(r3);
+
+      const x = -11.4 + u1 * 24.8;
+      const z = -5.5 + u2 * 13.0;
+      const y = 0.022 + (i % 5) * 0.002;
+      _euler.set(0, u3 * Math.PI * 2, 0);
+      _quat.setFromEuler(_euler);
+      const sc = 0.8 + u3 * 0.45;
+      _scale.set(sc, 1, sc);
+      _vec3A.set(x, y, z);
+      _mat4.compose(_vec3A, _quat, _scale);
+      paperInst.setMatrixAt(i, _mat4);
+
+      // Aged paper & folder color variation
+      const tint = i % 4 === 0 ? 0xc2b28f : i % 3 === 0 ? 0xd8d3c1 : 0xb8bfb6;
+      _color.setHex(tint);
+      paperInst.setColorAt(i, _color);
+    }
+    paperInst.instanceMatrix.needsUpdate = true;
+    if (paperInst.instanceColor) paperInst.instanceColor.needsUpdate = true;
+    paperInst.computeBoundingSphere();
+    this.scene.add(paperInst);
+
+    // 2. Pharmacy Shelves packed with bottles & vials
+    const bottleCount = 150;
+    const bottleGeo = new THREE.CylinderGeometry(0.032, 0.036, 0.14, 8);
+    const bottleMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.25,
+      metalness: 0.15,
+    });
+    const bottleInst = new THREE.InstancedMesh(bottleGeo, bottleMat, bottleCount);
+    bottleInst.frustumCulled = false;
+
+    const shelfAnchors: [number, number][] = [
+      [-11.4, -3.8],
+      [-11.4, -0.8],
+      [-6.6, -3.6],
+    ];
+    const bottleColors = [0x8c4f21, 0x3f7a68, 0xc7c2b0, 0x5d7a8c, 0x7c3b36];
+
+    for (let i = 0; i < bottleCount; i++) {
+      const sIdx = i % 3;
+      const level = Math.floor(i / 3) % 5;
+      const col = Math.floor(i / 15) % 10;
+      const [sx, sz] = shelfAnchors[sIdx];
+      const jitter = ((i * 37) % 11) * 0.008 - 0.04;
+
+      const x = sx + jitter;
+      const y = 0.31 + level * 0.43;
+      const z = sz - 0.82 + col * 0.18 + jitter;
+
+      _quat.identity();
+      const hScale = 0.78 + ((i * 13) % 7) * 0.08;
+      _scale.set(1, hScale, 1);
+      _vec3A.set(x, y, z);
+      _mat4.compose(_vec3A, _quat, _scale);
+      bottleInst.setMatrixAt(i, _mat4);
+
+      _color.setHex(bottleColors[i % bottleColors.length]);
+      bottleInst.setColorAt(i, _color);
+    }
+    bottleInst.instanceMatrix.needsUpdate = true;
+    if (bottleInst.instanceColor) bottleInst.instanceColor.needsUpdate = true;
+    bottleInst.computeBoundingSphere();
+    this.scene.add(bottleInst);
+
+    // 3. Floor rubble, broken tile chips & abandoned items
+    const debrisCount = 72;
+    const debrisGeo = new THREE.BoxGeometry(0.14, 0.04, 0.12);
+    const debrisMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+    const debrisInst = new THREE.InstancedMesh(debrisGeo, debrisMat, debrisCount);
+    debrisInst.frustumCulled = false;
+
+    for (let i = 0; i < debrisCount; i++) {
+      const a = Math.sin(i * 91.7) * 12345.6;
+      const b = Math.sin(i * 33.1) * 54321.2;
+      const u = a - Math.floor(a);
+      const v = b - Math.floor(b);
+      _vec3A.set(-11.3 + u * 24.5, 0.025, -5.4 + v * 12.6);
+      _euler.set(0, u * 6.28, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(0.6 + u * 1.1, 0.6 + v * 0.9, 0.6 + v * 1.1);
+      _mat4.compose(_vec3A, _quat, _scale);
+      debrisInst.setMatrixAt(i, _mat4);
+      _color.setHex(i % 2 === 0 ? 0x4b5651 : 0x5c4b42);
+      debrisInst.setColorAt(i, _color);
+    }
+    debrisInst.instanceMatrix.needsUpdate = true;
+    if (debrisInst.instanceColor) debrisInst.instanceColor.needsUpdate = true;
+    debrisInst.computeBoundingSphere();
+    this.scene.add(debrisInst);
+  }
+
+  /** Pooled drifting ground-level fog discs reacting to fogLevel upgrade */
+  private buildFogParticles(): void {
+    const fogGeo = new THREE.PlaneGeometry(3.8, 3.8);
+    fogGeo.rotateX(-Math.PI / 2);
+
+    for (let i = 0; i < 24; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.textures.fogSpriteMap,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(fogGeo, mat);
+      const baseX = -9.5 + (i % 6) * 4.2;
+      const baseZ = -4.2 + Math.floor(i / 6) * 3.4;
+      mesh.position.set(baseX, 0.12 + (i % 3) * 0.08, baseZ);
+      mesh.renderOrder = 2;
+      this.scene.add(mesh);
+      this.fogSprites.push({
+        mesh,
+        baseX,
+        baseZ,
+        phase: i * 0.77,
+        speed: 0.22 + (i % 4) * 0.06,
+      });
+    }
+  }
+
+  public setCameraPreset(presetId: CameraPresetId): void {
+    this.currentPreset = presetId;
+    const preset = CAMERA_PRESETS.find((c) => c.id === presetId) ?? CAMERA_PRESETS[0];
+    this.desiredCamPos.set(...preset.position);
+    this.desiredCamTarget.set(...preset.target);
+    this.transitioningCam = true;
+  }
+
+  public getCurrentPreset(): CameraPresetId {
+    return this.currentPreset;
+  }
+
+  public snapToGameplayOverview(): void {
+    this.setCameraPreset('overview');
+  }
+
+  private syncSceneWithState(state: GameState, dt: number): void {
+    const metrics = computeVenueMetrics(state.purchasedUpgrades);
+
+    // 1. Toggle physical room unlocks & upgrades
+    this.linenBarricade.visible = !metrics.linenUnlocked;
+    this.hiddenRoomBulkhead.visible = !metrics.hiddenRoomUnlocked;
+    this.hiddenRoomGroup.visible = metrics.hiddenRoomUnlocked;
+    this.souvenirBooth.visible = metrics.souvenirUnlocked;
+
+    // 2. Dynamic lighting response (upgrades, archive tape swell, finale flash & blackout rig)
+    const lightingBoost = state.purchasedUpgrades.includes('atmo_lighting') ? 1.25 : 1.0;
+    const surgeBlackout = state.props.powerSurgeTimer > 0;
+    const flicker = 0.94 + Math.sin(this.elapsed * 19.0) * 0.04 + Math.sin(this.elapsed * 7.3) * 0.03;
+
+    this.corridorLight.intensity = surgeBlackout ? 0.5 : 14 * lightingBoost * flicker;
+    this.icuLight.intensity = surgeBlackout
+      ? 0.4
+      : state.props.icuAlarmTimer > 0
+        ? 15 * (0.5 + 0.5 * Math.sin(this.elapsed * 22))
+        : 10 * lightingBoost;
+    this.icuLight.color.setHex(state.props.icuAlarmTimer > 0 ? 0xff5a5a : 0x63d9c8);
+
+    // Archive warm lamp dims & swells with tape recording mood
+    const tapeMood = state.props.archiveTapePlaying
+      ? 0.65 + Math.sin(this.elapsed * 3.5) * 0.35
+      : 1.0;
+    this.archiveWarmLight.intensity = surgeBlackout ? 1.2 : 15 * tapeMood;
+
+    // Archive finale flash + shadowy figure
+    const flashActive = state.props.archiveFlashTimer > 0;
+    this.archiveFlashLight.intensity = flashActive
+      ? 36 * Math.abs(Math.sin(this.elapsed * 28))
+      : 0;
+    this.archiveShadowFigure.visible = flashActive;
+
+    // 3. Mechanical prop animations
+    // Wheelchair slides smoothly from X=1.2 toward X=-3.0 along Main Corridor
+    const targetWheelX = 1.2 - state.props.wheelchairPos * 3.6;
+    this.wheelchair.position.x = THREE.MathUtils.damp(this.wheelchair.position.x, targetWheelX, 7, dt);
+
+    // Pharmacy low-intensity sliding vial & slightly ajar drawer
+    this.pharmacyVial.position.x = 0.55 - state.props.pharmacyVialSlide * 0.24;
+    this.pharmacyDrawer.position.z = 0.16 + state.props.pharmacyCabinetOpen * 0.24;
+
+    // Linen Room mechanical pop-up scare rig (hidden completely until popped)
+    const targetPopupY = -1.5 + state.props.linenPopupHeight * 1.52;
+    this.linenPopupRig.position.y = THREE.MathUtils.damp(this.linenPopupRig.position.y, targetPopupY, 12, dt);
+    this.linenPopupRig.visible = this.linenPopupRig.position.y > -1.35;
+
+    // Archive Tape Recorder spinning reels
+    if (state.props.archiveTapePlaying) {
+      this.reelLeft.rotation.y -= dt * 4.2;
+      this.reelRight.rotation.y -= dt * 4.2;
+    }
+
+    // 4. Ground-level fog particle density scaled by fogLevel (0..3) & Archive tape mood
+    const fogOpacityBase = 0.08 + metrics.fogLevel * 0.085 + (state.props.archiveTapePlaying ? 0.06 : 0);
+    for (const s of this.fogSprites) {
+      s.mesh.position.x = s.baseX + Math.sin(this.elapsed * s.speed + s.phase) * 0.65;
+      s.mesh.position.z = s.baseZ + Math.cos(this.elapsed * s.speed * 0.8 + s.phase) * 0.5;
+      s.mesh.rotation.z = this.elapsed * 0.06 + s.phase;
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = fogOpacityBase;
+    }
+
+    // 5. Update animated ICU ECG monitor CanvasTexture (~10Hz to keep CPU snappy)
+    this.ecgAccum += dt;
+    if (this.ecgAccum >= 0.1) {
+      this.ecgAccum = 0;
+      drawEcgMonitorFrame(this.textures.ecgCtx, this.elapsed, state.props.icuAlarmTimer > 0);
+      this.textures.ecgTexture.needsUpdate = true;
+    }
+
+    // 6. Synchronize articulated Guest 3D actors
+    const activeIds = new Set<string>();
+    for (const guest of state.guests) {
+      if (guest.exited) continue;
+      activeIds.add(guest.id);
+
+      let rig = this.guestRigs.get(guest.id);
+      if (!rig) {
+        rig = buildGuestActor(
+          guest.shirtColor,
+          guest.pantsColor,
+          guest.hairColor,
+          guest.hasFlashlight,
+          this.mats,
+        );
+        rig.root.position.set(guest.x, 0, guest.z);
+        this.scene.add(rig.root);
+        this.guestRigs.set(guest.id, rig);
+      }
+
+      // Smooth position & rotation
+      const prevX = rig.root.position.x;
+      const prevZ = rig.root.position.z;
+      rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, guest.x, 12, dt);
+      rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, guest.z, 12, dt);
+
+      // Shortest angular interpolation for heading
+      let angleDiff = guest.rotationY - rig.root.rotation.y;
+      while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+      while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+      rig.root.rotation.y += angleDiff * (1 - Math.exp(-10 * dt));
+
+      // Gait synced to actual distance traveled
+      const moved = Math.hypot(rig.root.position.x - prevX, rig.root.position.z - prevZ);
+      const isMoving = moved > 0.002;
+      if (isMoving) {
+        const stride = Math.sin(this.elapsed * 11.5 * state.speedMultiplier + guest.x * 2);
+        rig.leftLeg.rotation.x = stride * 0.55;
+        rig.rightLeg.rotation.x = -stride * 0.55;
+        rig.leftArm.rotation.x = -stride * 0.4;
+        rig.rightArm.rotation.x = stride * 0.3;
+        rig.bodyGroup.position.y = Math.abs(stride) * 0.045;
+      } else {
+        rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, 0, 10, dt);
+        rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0, 10, dt);
+        rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, 0, 10, dt);
+      }
+
+      // Expressive individual reactions (scared tremble/recoil, photo flash)
+      if (guest.action === 'scared' || guest.action === 'fleeing') {
+        const shiver = Math.sin(this.elapsed * 32) * 0.08;
+        rig.bodyGroup.scale.set(1.06, 0.92, 1.06);
+        rig.leftArm.rotation.x = -1.6 + shiver;
+        rig.rightArm.rotation.x = -1.6 - shiver;
+      } else if (guest.action === 'solving' || guest.action === 'registering') {
+        rig.bodyGroup.scale.set(1, 1, 1);
+        rig.rightArm.rotation.x = -0.85 + Math.sin(this.elapsed * 6) * 0.15;
+      } else {
+        rig.bodyGroup.scale.set(1, 1, 1);
+      }
+
+      // Camera flash pulse when guest takes photo
+      (rig.cameraFlash.material as THREE.MeshBasicMaterial).opacity = Math.max(0, guest.flashPulse * 0.85);
+    }
+
+    // Remove rigs for exited guests
+    for (const [id, rig] of this.guestRigs.entries()) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(rig.root);
+        rig.dispose();
+        this.guestRigs.delete(id);
+      }
+    }
+  }
+
+  private updateCamera(mode: AppMode, dt: number): void {
+    if (mode === 'title') {
+      // Live world cinematic flyover spline on Title Screen
+      const angle = this.elapsed * 0.11 + 0.55;
+      const radius = 23.5;
+      const targetX = Math.sin(angle) * radius;
+      const targetZ = Math.cos(angle) * radius * 0.78 + 2.5;
+      const targetY = 14.5 + Math.sin(this.elapsed * 0.25) * 1.4;
+      this.camera.position.set(targetX, targetY, targetZ);
+      this.camera.lookAt(-1.5, 0.8, 0.4);
+      return;
+    }
+
+    // Scripted preset smooth exponential damping
+    if (this.transitioningCam) {
+      const camDt = this.isSoftwareGl ? Math.max(dt, 0.14) : dt;
+      const alpha = 1 - Math.exp(-8.5 * camDt);
+      this.camera.position.lerp(this.desiredCamPos, alpha);
+      this.controls.target.lerp(this.desiredCamTarget, alpha);
+      if (
+        this.camera.position.distanceTo(this.desiredCamPos) < 0.08 &&
+        this.controls.target.distanceTo(this.desiredCamTarget) < 0.08
+      ) {
+        this.camera.position.copy(this.desiredCamPos);
+        this.controls.target.copy(this.desiredCamTarget);
+        this.transitioningCam = false;
+      }
+    }
+
+    // WASD / Arrow keyboard pan along camera ground plane
+    if (this.keysHeld.size > 0 && mode === 'playing') {
+      const panSpeed = 12 * dt;
+      this.camera.getWorldDirection(_vec3A);
+      _vec3A.y = 0;
+      _vec3A.normalize();
+      _vec3B.crossVectors(_vec3A, THREE.Object3D.DEFAULT_UP).normalize();
+
+      let moveFwd = 0;
+      let moveRight = 0;
+      if (this.keysHeld.has('w') || this.keysHeld.has('arrowup')) moveFwd += 1;
+      if (this.keysHeld.has('s') || this.keysHeld.has('arrowdown')) moveFwd -= 1;
+      if (this.keysHeld.has('d') || this.keysHeld.has('arrowright')) moveRight += 1;
+      if (this.keysHeld.has('a') || this.keysHeld.has('arrowleft')) moveRight -= 1;
+
+      if (moveFwd !== 0 || moveRight !== 0) {
+        const dx = (_vec3A.x * moveFwd + _vec3B.x * moveRight) * panSpeed;
+        const dz = (_vec3A.z * moveFwd + _vec3B.z * moveRight) * panSpeed;
+        const nextTargetX = THREE.MathUtils.clamp(this.controls.target.x + dx, -13, 14);
+        const nextTargetZ = THREE.MathUtils.clamp(this.controls.target.z + dz, -9, 9);
+        const appliedDx = nextTargetX - this.controls.target.x;
+        const appliedDz = nextTargetZ - this.controls.target.z;
+        this.controls.target.x = nextTargetX;
+        this.controls.target.z = nextTargetZ;
+        this.camera.position.x += appliedDx;
+        this.camera.position.z += appliedDz;
+      }
+    }
+
+    this.controls.update();
+  }
+
+  private emitGuestProjections(state: GameState): void {
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    const out: GuestScreenProjection[] = [];
+
+    for (const g of state.guests) {
+      if (g.exited) continue;
+      // Show floating glyph only on expressive/notable states to avoid visual noise
+      if (g.action === 'walking' || g.action === 'exited') continue;
+
+      const rig = this.guestRigs.get(g.id);
+      const wx = rig ? rig.root.position.x : g.x;
+      const wz = rig ? rig.root.position.z : g.z;
+      _vec3A.set(wx, 1.85, wz);
+      _vec3A.project(this.camera);
+
+      // Guard NDC depth so markers behind camera never wrap onto screen
+      const visible = _vec3A.z >= -1 && _vec3A.z <= 1;
+      const sx = (_vec3A.x * 0.5 + 0.5) * w;
+      const sy = (-_vec3A.y * 0.5 + 0.5) * h;
+
+      if (visible && sx > 20 && sx < w - 20 && sy > 56 && sy < h - 90) {
+        out.push({
+          id: g.id,
+          name: g.name,
+          action: g.action,
+          x: Math.round(sx),
+          y: Math.round(sy),
+          visible: true,
+        });
+      }
+    }
+
+    this.callbacks.onProjectionsUpdate(out);
+  }
+
+  private handleResize(): void {
+    if (this.disposed) return;
+    const w = Math.max(this.container.clientWidth, 320);
+    const h = Math.max(this.container.clientHeight, 240);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  private afterDraw(cb: () => void): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed) return;
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
+  private tick = (): void => {
+    if (this.disposed) return;
+
+    const now = performance.now();
+    const rawDt = Math.max(0.001, (now - this.lastTimestamp) / 1000);
+    this.lastTimestamp = now;
+    const clampedDt = Math.min(rawDt, 0.05);
+
+    const mode = this.callbacks.getMode();
+    if (mode !== 'paused') {
+      this.elapsed += clampedDt;
+    }
+    if (mode === 'playing') {
+      this.callbacks.onTickSimulation(clampedDt);
+    }
+
+    const state = this.callbacks.getState();
+    this.syncSceneWithState(state, clampedDt);
+    this.updateCamera(mode, clampedDt);
+
+    this.renderer.render(this.scene, this.camera);
+
+    // Throttle 3D-to-2D guest reaction marker projection to <= 8Hz
+    if (mode === 'playing') {
+      this.projAccum += clampedDt;
+      if (this.projAccum >= 0.14) {
+        this.projAccum = 0;
+        this.emitGuestProjections(state);
+      }
+    }
+
+    if (this.isSoftwareGl) {
+      this.afterDraw(this.tick);
+    } else {
+      this.frameId = requestAnimationFrame(this.tick);
+    }
+  };
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+    this.resizeObserver.disconnect();
+    window.removeEventListener('keydown', this.onKeyDownBound);
+    window.removeEventListener('keyup', this.onKeyUpBound);
+    window.removeEventListener('blur', this.onBlurBound);
+    this.controls.dispose();
+    for (const rig of this.guestRigs.values()) {
+      rig.dispose();
+    }
+    this.guestRigs.clear();
+    this.textures.dispose();
+    this.mats.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}
