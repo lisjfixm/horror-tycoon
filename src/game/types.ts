@@ -32,7 +32,30 @@ export type CameraPresetId =
   | 'cam_ward_icu'
   | 'cam_pharmacy'
   | 'cam_linen'
-  | 'cam_archive';
+  | 'cam_archive'
+  | 'cam_morgue_vault'
+  | 'cam_morgue_autopsy'
+  | 'cam_morgue_cold'
+  | 'cam_morgue_prep'
+  | 'cam_manor_court'
+  | 'cam_manor_study'
+  | 'cam_manor_shrine'
+  | 'cam_manor_secret'
+  | 'cam_lab_command'
+  | 'cam_lab_tanks'
+  | 'cam_lab_bio'
+  | 'cam_lab_backstage';
+
+export interface ExpansionVenueRunState {
+  themeId: Exclude<VenueThemeId, 'hospital'>;
+  guests: GuestState[];
+  sessionElapsed: number;
+  intermissionTimer: number;
+  status: 'running' | 'intermission';
+  sessionCount: number;
+  returnPortalCharge: number;
+  exitPortalPulse: number;
+}
 
 export type UpgradeCategory = 'atmosphere' | 'scare' | 'puzzle' | 'special';
 
@@ -188,11 +211,15 @@ export interface MilestoneDef {
 
 export interface ExpansionVenueDef {
   id: string;
+  themeId: VenueThemeId;
+  cameraPresetId: CameraPresetId;
   name: string;
   orientation: string;
   paletteDesc: string;
   requiredCash: number;
   requiredReputation: number;
+  passiveRevenueBonus: number;
+  reputationBonus: number;
   summary: string;
   statusLabel: string;
 }
@@ -207,6 +234,9 @@ export interface GameState {
   venueStatus: VenueStatus;
   speedMultiplier: 1 | 2 | 4;
   purchasedUpgrades: string[];
+  unlockedVenues: VenueThemeId[];
+  activeVenue: VenueThemeId;
+  expansionRuns: Partial<Record<Exclude<VenueThemeId, 'hospital'>, ExpansionVenueRunState>>;
   discoveredSpecials: string[];
   completedMilestones: string[];
   intermissionTimer: number;

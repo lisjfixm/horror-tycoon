@@ -622,6 +622,40 @@ export function buildPharmacyCounter(mats: SharedMaterials): {
   dropper.position.set(0.56, 1.025, -0.18);
   g.add(dropper);
 
+  // Vintage green-glass pharmacist banker's lamp (warm counter task light accent)
+  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.035, 10), mats.rustMetal);
+  lampBase.position.set(-0.98, 0.99, -0.2);
+  g.add(lampBase);
+  const lampNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.34, 8), mats.rustMetal);
+  lampNeck.position.set(-0.98, 1.16, -0.2);
+  g.add(lampNeck);
+  const lampShade = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.09, 0.13),
+    new THREE.MeshStandardMaterial({
+      color: 0x1e6b4f,
+      emissive: 0x22a376,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+    }),
+  );
+  lampShade.position.set(-0.92, 1.33, -0.17);
+  lampShade.rotation.z = -0.18;
+  g.add(lampShade);
+  const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), mats.warmEmissive);
+  lampBulb.position.set(-0.92, 1.28, -0.17);
+  g.add(lampBulb);
+
+  // Test-tube rack with 5 colored reagent vials
+  const tubeRack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.07), mats.agedWood);
+  tubeRack.position.set(0.56, 1.01, -0.24);
+  g.add(tubeRack);
+  const vialMats = [mats.amberGlass, mats.oxygenGreen, mats.coldFluorescent, mats.amberGlass, mats.redEmissive];
+  for (let t = 0; t < 5; t++) {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 8), vialMats[t]);
+    tube.position.set(0.46 + t * 0.05, 1.07, -0.24);
+    g.add(tube);
+  }
+
   // Low-intensity animated sliding amber vial
   const slidingVial = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.13, 10), mats.amberGlass);
   slidingVial.position.set(0.55, 1.035, 0.14);
@@ -1023,6 +1057,9 @@ export function buildSpatialFoldPortal(
   group: THREE.Group;
   seamMat: THREE.ShaderMaterial;
   beaconMat?: THREE.MeshStandardMaterial;
+  sealGroup: THREE.Group;
+  standbyGroup: THREE.Group;
+  openGroup: THREE.Group;
 } {
   const g = new THREE.Group();
   const seamMat = createSpatialSeamMaterial(opts.accentHex);
@@ -1113,112 +1150,131 @@ export function buildSpatialFoldPortal(
   signMesh.position.set(0, 2.98, 0.22);
   g.add(signMesh);
 
-  if (opts.locked) {
-    // Sealed door leaf styled per theme
-    const leafMat = isManor ? mats.darkWood : mats.darkSteel;
-    const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.96, 2.4, 0.1), leafMat);
-    doorLeaf.position.set(0, 1.2, -0.02);
-    g.add(doorLeaf);
+  const sealGroup = new THREE.Group();
+  const standbyGroup = new THREE.Group();
+  const openGroup = new THREE.Group();
 
-    // Door handle
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.08), mats.rustMetal);
-    handle.position.set(0.75, 1.12, 0.06);
-    g.add(handle);
+  // Sealed door leaf + theme-specific barricade (toggled OFF when expansion venue unlocks!)
+  const leafMat = isManor ? mats.darkWood : mats.darkSteel;
+  const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.96, 2.4, 0.1), leafMat);
+  doorLeaf.position.set(0, 1.2, -0.02);
+  sealGroup.add(doorLeaf);
 
-    if (isManor) {
-      // Diagonal wooden barricade planks + subtle warm candlelight cracks bleeding through
-      const plank1 = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.18, 0.06), mats.agedWood);
-      plank1.position.set(0, 1.48, 0.16);
-      plank1.rotation.z = 0.14;
-      g.add(plank1);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.08), mats.rustMetal);
+  handle.position.set(0.75, 1.12, 0.06);
+  sealGroup.add(handle);
 
-      const plank2 = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.18, 0.06), mats.agedWood);
-      plank2.position.set(0, 0.92, 0.17);
-      plank2.rotation.z = -0.11;
-      g.add(plank2);
+  if (isManor) {
+    const plank1 = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.18, 0.06), mats.agedWood);
+    plank1.position.set(0, 1.48, 0.16);
+    plank1.rotation.z = 0.14;
+    sealGroup.add(plank1);
 
-      // Warm candlelight crack bleed along bottom & center door seam
-      const candleBleedMat = new THREE.MeshBasicMaterial({
-        color: 0xf4a942,
-        transparent: true,
-        opacity: 0.48,
-      });
-      const crackBottom = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.05), candleBleedMat);
-      crackBottom.position.set(0, 0.04, 0.05);
-      g.add(crackBottom);
-      const crackCenter = new THREE.Mesh(new THREE.PlaneGeometry(0.025, 2.25), candleBleedMat);
-      crackCenter.position.set(0, 1.2, 0.05);
-      g.add(crackCenter);
-    } else if (isLab) {
-      // Heavy industrial horizontal steel reinforcement ribs (airlock style, no wood planks)
-      for (const ry of [0.65, 1.25, 1.85]) {
-        const steelBar = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.1, 0.06), mats.chromeMetal);
-        steelBar.position.set(0, ry, 0.06);
-        g.add(steelBar);
-      }
-      // Small frosted observation slit leaking cold white-blue light
-      const slitMat = new THREE.MeshBasicMaterial({ color: 0x8ad0ff, transparent: true, opacity: 0.45 });
-      const slit = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.14), slitMat);
-      slit.position.set(0, 1.62, 0.06);
-      g.add(slit);
+    const plank2 = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.18, 0.06), mats.agedWood);
+    plank2.position.set(0, 0.92, 0.17);
+    plank2.rotation.z = -0.11;
+    sealGroup.add(plank2);
 
-      // Floor yellow-black hazard stripe plate in front of Lab portal
-      if (opts.hazardStripeMap) {
-        const hazPlate = new THREE.Mesh(
-          new THREE.PlaneGeometry(2.1, 0.44),
-          new THREE.MeshStandardMaterial({
-            map: opts.hazardStripeMap,
-            roughness: 0.8,
-            polygonOffset: true,
-            polygonOffsetFactor: -1,
-            polygonOffsetUnits: -1,
-          }),
-        );
-        hazPlate.rotation.x = -Math.PI / 2;
-        hazPlate.position.set(0, 0.022, 0.85);
-        g.add(hazPlate);
-      }
-    } else if (isMorgue) {
-      // Dark-sealed steel plate + single locked diagonal bar + icy floor frost glow
-      const sealPlate = new THREE.Mesh(new THREE.BoxGeometry(1.76, 1.95, 0.04), mats.rustMetal);
-      sealPlate.position.set(0, 1.18, 0.06);
-      g.add(sealPlate);
-      const lockBar = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 0.06), mats.darkSteel);
-      lockBar.position.set(0, 1.24, 0.14);
-      lockBar.rotation.z = -0.08;
-      g.add(lockBar);
+    const candleBleedMat = new THREE.MeshBasicMaterial({
+      color: 0xf4a942,
+      transparent: true,
+      opacity: 0.48,
+    });
+    const crackBottom = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.05), candleBleedMat);
+    crackBottom.position.set(0, 0.04, 0.05);
+    sealGroup.add(crackBottom);
+    const crackCenter = new THREE.Mesh(new THREE.PlaneGeometry(0.025, 2.25), candleBleedMat);
+    crackCenter.position.set(0, 1.2, 0.05);
+    sealGroup.add(crackCenter);
+  } else if (isLab) {
+    for (const ry of [0.65, 1.25, 1.85]) {
+      const steelBar = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.1, 0.06), mats.chromeMetal);
+      steelBar.position.set(0, ry, 0.06);
+      sealGroup.add(steelBar);
+    }
+    const slitMat = new THREE.MeshBasicMaterial({ color: 0x8ad0ff, transparent: true, opacity: 0.45 });
+    const slit = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.14), slitMat);
+    slit.position.set(0, 1.62, 0.06);
+    sealGroup.add(slit);
 
-      const frostLeak = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.95, 0.5),
-        new THREE.MeshBasicMaterial({
-          color: 0x7dd3fc,
-          transparent: true,
-          opacity: 0.22,
-          depthWrite: false,
+    if (opts.hazardStripeMap) {
+      const hazPlate = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.1, 0.44),
+        new THREE.MeshStandardMaterial({
+          map: opts.hazardStripeMap,
+          roughness: 0.8,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
         }),
       );
-      frostLeak.rotation.x = -Math.PI / 2;
-      frostLeak.position.set(0, 0.024, 0.36);
-      g.add(frostLeak);
+      hazPlate.rotation.x = -Math.PI / 2;
+      hazPlate.position.set(0, 0.022, 0.85);
+      g.add(hazPlate);
     }
+  } else if (isMorgue) {
+    const sealPlate = new THREE.Mesh(new THREE.BoxGeometry(1.76, 1.95, 0.04), mats.rustMetal);
+    sealPlate.position.set(0, 1.18, 0.06);
+    sealGroup.add(sealPlate);
+    const lockBar = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 0.06), mats.darkSteel);
+    lockBar.position.set(0, 1.24, 0.14);
+    lockBar.rotation.z = -0.08;
+    sealGroup.add(lockBar);
 
-    // Front steel barricade stanchion rail
-    const barPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.85, 8), mats.rustMetal);
-    barPostL.position.set(-0.88, 0.425, 0.56);
-    g.add(barPostL);
-    const barPostR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.85, 8), mats.rustMetal);
-    barPostR.position.set(0.88, 0.425, 0.56);
-    g.add(barPostR);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.04), mats.rustMetal);
-    rail.position.set(0, 0.72, 0.56);
-    g.add(rail);
-  } else {
-    // Open heavy door swung slightly inward on left hinge
-    const openLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.82, 2.38, 0.08), mats.darkSteel);
-    openLeaf.position.set(-1.02, 1.19, -0.45);
-    openLeaf.rotation.y = Math.PI / 2.25;
-    g.add(openLeaf);
+    const frostLeak = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.95, 0.5),
+      new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+      }),
+    );
+    frostLeak.rotation.x = -Math.PI / 2;
+    frostLeak.position.set(0, 0.024, 0.36);
+    g.add(frostLeak);
   }
+
+  const barPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.85, 8), mats.rustMetal);
+  barPostL.position.set(-0.88, 0.425, 0.56);
+  sealGroup.add(barPostL);
+  const barPostR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.85, 8), mats.rustMetal);
+  barPostR.position.set(0.88, 0.425, 0.56);
+  sealGroup.add(barPostR);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.04), mats.rustMetal);
+  rail.position.set(0, 0.72, 0.56);
+  sealGroup.add(rail);
+
+  // Unlocked-but-inactive standby door (clean closed door without wooden/barricade seals + subtle glowing center seam)
+  const standbyLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.96, 2.4, 0.1), leafMat);
+  standbyLeaf.position.set(0, 1.2, -0.02);
+  standbyGroup.add(standbyLeaf);
+  const standbyHandle = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.28, 0.08), mats.chromeMetal);
+  standbyHandle.position.set(0.76, 1.12, 0.06);
+  standbyGroup.add(standbyHandle);
+  const standbyGlowSeam = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.045, 2.34),
+    new THREE.MeshBasicMaterial({
+      color: opts.accentHex,
+      transparent: true,
+      opacity: 0.65,
+    }),
+  );
+  standbyGlowSeam.position.set(0, 1.2, 0.04);
+  standbyGroup.add(standbyGlowSeam);
+
+  // Open heavy door swung inward on left hinge revealing the active bent corridor behind it
+  const openLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.82, 2.38, 0.08), isManor ? mats.darkWood : mats.darkSteel);
+  openLeaf.position.set(-1.02, 1.19, -0.45);
+  openLeaf.rotation.y = Math.PI / 2.25;
+  openGroup.add(openLeaf);
+
+  sealGroup.visible = opts.locked;
+  standbyGroup.visible = false;
+  openGroup.visible = !opts.locked;
+  g.add(sealGroup);
+  g.add(standbyGroup);
+  g.add(openGroup);
 
   // Door-side metal waste bin (tucked safely beside jamb)
   const binX = isMorgue ? -1.42 : 1.42;
@@ -1226,7 +1282,7 @@ export function buildSpatialFoldPortal(
   bin.position.set(binX, 0.225, 0.34);
   g.add(bin);
 
-  return { group: g, seamMat, beaconMat };
+  return { group: g, seamMat, beaconMat, sealGroup, standbyGroup, openGroup };
 }
 
 /** Composite 4-part vintage industrial hanging lamp for the Central Hub Lobby */
@@ -2046,6 +2102,340 @@ export function buildUltimateBreakerRig(mats: SharedMaterials): {
   g.add(meter);
 
   return { group: g, arcMat };
+}
+
+/** Composite 6-part Apothecary Double-Pan Balance Scale + Gauze Rolls (Pharmacy Counter v0.7) */
+export function buildApothecaryScale(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.045, 0.16), mats.darkWood);
+  base.position.set(0, 0.0225, 0);
+  g.add(base);
+
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.34, 8), mats.chromeMetal);
+  post.position.set(0, 0.19, 0);
+  g.add(post);
+
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.018, 0.018), mats.chromeMetal);
+  beam.position.set(0, 0.34, 0);
+  beam.rotation.z = 0.06;
+  g.add(beam);
+
+  for (const sx of [-0.15, 0.15]) {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.16, 6), mats.rustMetal);
+    rod.position.set(sx, 0.25 + (sx < 0 ? -0.01 : 0.01), 0);
+    g.add(rod);
+    const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.052, 0.018, 12), mats.chromeMetal);
+    pan.position.set(sx, 0.16 + (sx < 0 ? -0.01 : 0.01), 0);
+    g.add(pan);
+  }
+
+  const gauze1 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.09, 10), mats.linenCloth);
+  gauze1.position.set(0.26, 0.045, 0.05);
+  g.add(gauze1);
+  const gauze2 = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.08, 10), mats.linenCloth);
+  gauze2.position.set(0.24, 0.04, -0.06);
+  gauze2.rotation.z = Math.PI / 2;
+  g.add(gauze2);
+
+  return g;
+}
+
+/** Composite 4-part Ward Bedside Nurse Call Button Panel (General Ward v0.7) */
+export function buildNurseCallPanel(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.03), mats.darkSteel);
+  g.add(plate);
+  const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.025, 10), mats.redEmissive);
+  btn.rotation.x = Math.PI / 2;
+  btn.position.set(0, 0.04, 0.02);
+  g.add(btn);
+  const speakerSlit = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.012), mats.rustMetal);
+  speakerSlit.position.set(0, -0.05, 0.018);
+  g.add(speakerSlit);
+  return g;
+}
+
+/** Composite Vintage Hospital Vaccine Cold-Storage Refrigerator (Pharmacy SW Corner) */
+export function buildMedicineFridge(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0xa4b5b0,
+    roughness: 0.45,
+    metalness: 0.28,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x7dd3fc,
+    emissive: 0x1e5c78,
+    emissiveIntensity: 0.42,
+    roughness: 0.18,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.55,
+  });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.96, 0.72), bodyMat);
+  body.position.set(0, 0.98, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+
+  // Dark insulated interior cavity visible through upper display window
+  const innerBack = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.05, 0.06), mats.darkSteel);
+  innerBack.position.set(0, 1.32, 0.31);
+  g.add(innerBack);
+
+  // 3 illuminated cold-storage shelves packed with cold vaccine vials
+  for (let row = 0; row < 3; row++) {
+    const sy = 0.98 + row * 0.32;
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.025, 0.12), mats.chromeMetal);
+    shelf.position.set(0, sy, 0.34);
+    g.add(shelf);
+    for (let v = 0; v < 5; v++) {
+      const vial = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.024, 0.026, 0.11, 8),
+        v % 2 === 0 ? mats.coldFluorescent : mats.amberGlass,
+      );
+      vial.position.set(-0.26 + v * 0.13, sy + 0.065, 0.35);
+      g.add(vial);
+    }
+  }
+
+  // Upper glass display door & frame + lower solid steel freezer door
+  const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 1.02), glassMat);
+  glassPane.position.set(0, 1.32, 0.375);
+  g.add(glassPane);
+
+  const lowerDoor = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.68, 0.04), mats.chromeMetal);
+  lowerDoor.position.set(0, 0.4, 0.36);
+  g.add(lowerDoor);
+
+  const handleUpper = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.34, 0.05), mats.darkSteel);
+  handleUpper.position.set(0.36, 1.28, 0.39);
+  g.add(handleUpper);
+  const handleLower = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.24, 0.05), mats.darkSteel);
+  handleLower.position.set(0.36, 0.56, 0.39);
+  g.add(handleLower);
+
+  // Cold-chain temperature LED strip on top header
+  const tempLed = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.03), mats.coldFluorescent);
+  tempLed.position.set(0, 1.88, 0.365);
+  g.add(tempLed);
+
+  // Stacked saline / medical supply cartons resting on top of the fridge
+  const topBox1 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.34), mats.agedWood);
+  topBox1.position.set(-0.18, 2.08, -0.04);
+  topBox1.rotation.y = 0.08;
+  g.add(topBox1);
+  const topBox2 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.28), mats.mattressWhite);
+  topBox2.position.set(0.24, 2.05, 0.06);
+  topBox2.rotation.y = -0.14;
+  g.add(topBox2);
+
+  return g;
+}
+
+/** Composite Tall 12-Drawer Controlled-Narcotics Apothecary Cabinet (Pharmacy NW Corner) */
+export function buildApothecaryCabinet(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(1.16, 1.98, 0.52), mats.darkWood);
+  shell.position.set(0, 0.99, 0);
+  shell.castShadow = true;
+  shell.receiveShadow = true;
+  g.add(shell);
+
+  // 4 rows x 3 columns of labeled medicine drawers (two pulled slightly open)
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 3; col++) {
+      const dx = -0.35 + col * 0.35;
+      const dy = 0.32 + row * 0.42;
+      const ajar = (row === 2 && col === 1) || (row === 1 && col === 2) ? 0.12 : 0;
+      const drawer = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.35, 0.05 + ajar), mats.agedWood);
+      drawer.position.set(dx, dy, 0.26 + ajar * 0.5);
+      g.add(drawer);
+
+      const pull = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.035), mats.chromeMetal);
+      pull.position.set(dx, dy + 0.03, 0.295 + ajar);
+      g.add(pull);
+
+      const labelTag = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.055, 0.012), mats.paperSheet);
+      labelTag.position.set(dx, dy - 0.06, 0.288 + ajar);
+      g.add(labelTag);
+    }
+  }
+
+  // Controlled-substance red lock status indicator & amber bottles on top
+  const lockLed = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.04), mats.redEmissive);
+  lockLed.position.set(0, 1.92, 0.27);
+  g.add(lockLed);
+
+  for (let b = 0; b < 3; b++) {
+    const jug = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.24, 10), mats.amberGlass);
+    jug.position.set(-0.34 + b * 0.22, 2.1, -0.02);
+    g.add(jug);
+  }
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.2, 0.28), mats.mattressWhite);
+  box.position.set(0.34, 2.08, 0.02);
+  g.add(box);
+
+  return g;
+}
+
+/** Composite 2-Tier Stainless Compounding & Dispensing Trolley with Reagent Flasks (Pharmacy SE) */
+export function buildPharmacyTrolley(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  // 4 tubular steel corner posts + casters
+  for (const px of [-0.48, 0.48]) {
+    for (const pz of [-0.26, 0.26]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.88, 8), mats.chromeMetal);
+      post.position.set(px, 0.48, pz);
+      g.add(post);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 8), mats.darkSteel);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(px, 0.045, pz);
+      g.add(wheel);
+    }
+  }
+  // 2 stainless trays + push handle
+  for (const ty of [0.24, 0.86]) {
+    const tray = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.04, 0.56), mats.chromeMetal);
+    tray.position.set(0, ty, 0);
+    tray.castShadow = true;
+    tray.receiveShadow = true;
+    g.add(tray);
+  }
+  const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.54, 8), mats.chromeMetal);
+  handleBar.rotation.x = Math.PI / 2;
+  handleBar.position.set(-0.54, 0.98, 0);
+  g.add(handleBar);
+
+  // Top tray props: glass reagent flasks, amber carboy, kidney dish & pill bottle
+  const carboy = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.24, 10), mats.amberGlass);
+  carboy.position.set(-0.28, 1.0, -0.08);
+  g.add(carboy);
+  const flask1 = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.18, 10), mats.oxygenGreen);
+  flask1.position.set(-0.04, 0.97, 0.08);
+  g.add(flask1);
+  const flask2 = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 10), mats.coldFluorescent);
+  flask2.position.set(0.14, 0.96, -0.06);
+  g.add(flask2);
+  const kidneyDish = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.035, 0.14), mats.mattressWhite);
+  kidneyDish.position.set(0.32, 0.9, 0.1);
+  g.add(kidneyDish);
+  const pillBottle = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.12, 8), mats.amberGlass);
+  pillBottle.position.set(0.32, 0.96, -0.14);
+  g.add(pillBottle);
+
+  // Lower shelf: stacked medical gauze & saline cartons
+  const lowerBox1 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.36), mats.agedWood);
+  lowerBox1.position.set(-0.2, 0.38, 0);
+  g.add(lowerBox1);
+  const lowerBox2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.34), mats.linenCloth);
+  lowerBox2.position.set(0.24, 0.37, 0.02);
+  g.add(lowerBox2);
+
+  return g;
+}
+
+/** Composite Wall-Mounted Glass-Front Emergency Medicine & Poison Cabinet */
+export function buildWallMedicineCabinet(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.72, 0.24), mats.mattressWhite);
+  box.castShadow = true;
+  g.add(box);
+
+  const inner = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.6, 0.04), mats.darkSteel);
+  inner.position.set(0, 0, 0.105);
+  g.add(inner);
+
+  // Red cross badge on door frame + amber reagent bottles inside
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.045, 0.02), mats.redEmissive);
+  crossH.position.set(0, 0.22, 0.13);
+  g.add(crossH);
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.02), mats.redEmissive);
+  crossV.position.set(0, 0.22, 0.13);
+  g.add(crossV);
+
+  const midShelf = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.02, 0.12), mats.chromeMetal);
+  midShelf.position.set(0, -0.04, 0.09);
+  g.add(midShelf);
+
+  for (let i = 0; i < 4; i++) {
+    const bottle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.03, 0.12, 8),
+      i % 2 === 0 ? mats.amberGlass : mats.oxygenGreen,
+    );
+    bottle.position.set(-0.24 + i * 0.16, -0.22, 0.11);
+    g.add(bottle);
+  }
+
+  return g;
+}
+
+/** Composite Pharmaceutical Shipping Crate Stack + Amber Chemical Jug + Red Biohazard Pedal Bin */
+export function buildMedicalSupplyStack(
+  mats: SharedMaterials,
+  withBioBin = true,
+): THREE.Group {
+  const g = new THREE.Group();
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x7a654a, roughness: 0.88 });
+  const binRedMat = new THREE.MeshStandardMaterial({ color: 0x8f2424, roughness: 0.55, metalness: 0.18 });
+
+  const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.36, 0.44), crateMat);
+  c1.position.set(0, 0.18, 0);
+  c1.castShadow = true;
+  c1.receiveShadow = true;
+  g.add(c1);
+
+  const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.3, 0.38), mats.mattressWhite);
+  c2.position.set(0.04, 0.51, -0.02);
+  c2.rotation.y = 0.16;
+  c2.castShadow = true;
+  g.add(c2);
+
+  const jug = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.28, 10), mats.amberGlass);
+  jug.position.set(-0.1, 0.8, 0.02);
+  g.add(jug);
+
+  if (withBioBin) {
+    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 0.5, 10), binRedMat);
+    bin.position.set(0.48, 0.25, 0.04);
+    bin.castShadow = true;
+    g.add(bin);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.195, 0.04, 10), mats.darkSteel);
+    lid.position.set(0.48, 0.51, 0.04);
+    g.add(lid);
+  }
+
+  return g;
+}
+
+/** Composite Vintage Steel Swivel Pharmacist Stool */
+export function buildPharmacistStool(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.055, 12), mats.darkWood);
+  seat.position.set(0, 0.56, 0);
+  seat.castShadow = true;
+  g.add(seat);
+
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.46, 8), mats.chromeMetal);
+  stem.position.set(0, 0.31, 0);
+  g.add(stem);
+
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.012, 6, 14), mats.rustMetal);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(0, 0.19, 0);
+  g.add(ring);
+
+  for (let i = 0; i < 4; i++) {
+    const ang = (i * Math.PI) / 2 + Math.PI / 4;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.24, 6), mats.darkSteel);
+    leg.position.set(Math.cos(ang) * 0.11, 0.09, Math.sin(ang) * 0.11);
+    leg.rotation.z = -Math.cos(ang) * 0.48;
+    leg.rotation.x = Math.sin(ang) * 0.48;
+    g.add(leg);
+  }
+
+  return g;
 }
 
 

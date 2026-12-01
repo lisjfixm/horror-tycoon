@@ -4,12 +4,13 @@ import {
   MILESTONES,
   UPGRADE_CATALOG,
 } from '../game/catalog';
-import { canPurchaseUpgrade } from '../game/simulation';
+import { canPurchaseUpgrade, canUnlockExpansionVenue } from '../game/simulation';
 import type {
   GameState,
   SaveSlotMeta,
   UpgradeCategory,
   VenueMetrics,
+  VenueThemeId,
 } from '../game/types';
 import type { DrawerTab } from './BottomDock';
 import {
@@ -17,6 +18,7 @@ import {
   IconCheck,
   IconClose,
   IconLock,
+  IconOverview,
   IconPlay,
   IconSave,
   IconStop,
@@ -29,6 +31,8 @@ interface ManagementDrawerProps {
   saveSlots: SaveSlotMeta[];
   onClose: () => void;
   onBuyUpgrade: (upgradeId: string) => void;
+  onUnlockVenue: (themeId: VenueThemeId) => void;
+  onSwitchVenue: (themeId: VenueThemeId) => void;
   onGracefulStop: () => void;
   onForcedStop: () => void;
   onResume: () => void;
@@ -51,6 +55,8 @@ export function ManagementDrawer({
   saveSlots,
   onClose,
   onBuyUpgrade,
+  onUnlockVenue,
+  onSwitchVenue,
   onGracefulStop,
   onForcedStop,
   onResume,
@@ -389,17 +395,27 @@ export function ManagementDrawer({
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {EXPANSION_BLUEPRINTS.map((v) => {
+                    const unlocked = (state.unlockedVenues ?? ['hospital']).includes(v.themeId);
                     const cashOk = state.cash >= v.requiredCash;
                     const repOk = state.reputation >= v.requiredReputation;
+                    const unlockCheck = canUnlockExpansionVenue(state, v.themeId);
                     return (
                       <div
                         key={v.id}
-                        className="p-4 rounded border border-[#20302b] bg-[#101816] space-y-1.5"
+                        className={`p-4 rounded border space-y-2 ${
+                          unlocked
+                            ? 'border-[#255243] bg-[#0f1f19]'
+                            : 'border-[#20302b] bg-[#101816]'
+                        }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-semibold text-[#eef5f2]">{v.name}</span>
-                          <span className="text-[11px] font-mono-nums text-[#8ab4a5]">
-                            {v.statusLabel}
+                          <span
+                            className={`text-[11px] font-mono-nums ${
+                              unlocked ? 'text-[#34d399]' : 'text-[#8ab4a5]'
+                            }`}
+                          >
+                            {unlocked ? (v.themeId === 'hospital' ? '營運中' : '已解封啟用') : v.statusLabel}
                           </span>
                         </div>
                         <div className="text-[11px] text-[#7db8a2]">
@@ -407,17 +423,69 @@ export function ManagementDrawer({
                         </div>
                         <p className="text-xs text-[#95ada4] leading-relaxed">{v.summary}</p>
                         {v.requiredCash > 0 && (
-                          <div className="text-[11px] font-mono-nums pt-1 text-[#8ca39b]">
-                            解鎖門檻：
-                            <span className={cashOk ? 'text-[#34d399]' : 'text-[#f59e0b]'}>
-                              現金 ${v.requiredCash.toLocaleString()}
-                            </span>
-                            <span className="mx-1.5">/</span>
-                            <span className={repOk ? 'text-[#34d399]' : 'text-[#f59e0b]'}>
-                              口碑 {v.requiredReputation}
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-nums pt-1 text-[#8ca39b]">
+                            <div>
+                              門檻：
+                              <span className={cashOk ? 'text-[#34d399]' : 'text-[#f59e0b]'}>
+                                現金 ${v.requiredCash.toLocaleString()}
+                              </span>
+                              <span className="mx-1.5">/</span>
+                              <span className={repOk ? 'text-[#34d399]' : 'text-[#f59e0b]'}>
+                                口碑 {v.requiredReputation}
+                              </span>
+                            </div>
+                            <span className="text-[#6ee7b7]">
+                              品牌收益 +${v.passiveRevenueBonus}/場
                             </span>
                           </div>
                         )}
+                        <div className="pt-2 border-t border-[#1c2b26] flex flex-wrap items-center justify-between gap-2">
+                          {unlocked ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onSwitchVenue(v.themeId)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium border transition-colors ${
+                                  (state.activeVenue ?? 'hospital') === v.themeId
+                                    ? 'bg-[#1f3a31] text-[#6ee7b7] border-[#34d399]/60'
+                                    : 'bg-[#15221e] hover:bg-[#1e322c] text-[#cde2da] border-[#2a3f38]'
+                                }`}
+                              >
+                                <IconOverview className="w-3.5 h-3.5" />
+                                <span>
+                                  {(state.activeVenue ?? 'hospital') === v.themeId
+                                    ? '目前顯示場域'
+                                    : '切換至此密室'}
+                                </span>
+                              </button>
+                              <span className="inline-flex items-center gap-1 text-xs text-[#34d399] font-medium">
+                                <IconCheck className="w-3.5 h-3.5" />
+                                <span>背景持續營運中</span>
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="inline-flex items-center gap-1.5 text-xs text-[#7e968d]">
+                                <IconLock className="w-3.5 h-3.5" />
+                                <span>門後空間折疊隱藏中，解封後開啟連接</span>
+                              </span>
+                              <button
+                                type="button"
+                                disabled={!unlockCheck.allowed}
+                                onClick={() => onUnlockVenue(v.themeId)}
+                                title={unlockCheck.reason ?? '解封總大廳折疊門並啟用分館'}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold transition-colors ${
+                                  unlockCheck.allowed
+                                    ? 'bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]'
+                                    : 'bg-[#17211e] text-[#6d857c] border border-[#22322d] cursor-not-allowed'
+                                }`}
+                              >
+                                {!unlockCheck.allowed && <IconLock className="w-3.5 h-3.5" />}
+                                <span>解封啟用（${v.requiredCash.toLocaleString()}）</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     );
                   })}

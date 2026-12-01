@@ -36,6 +36,8 @@ export interface Waypoint {
     | 'archive_finale'
     | 'hidden_discover'
     | 'portal_teleport'
+    | 'portal_enter'
+    | 'portal_arrive'
     | 'exit';
   dwellBase: number;
   /** Narrow doorway or tight corridor turn: funnel guests tightly along centerline */
@@ -48,6 +50,7 @@ export interface CameraPreset {
   label: string;
   position: [number, number, number];
   target: [number, number, number];
+  venueTheme?: VenueThemeId;
 }
 
 export const ROOM_LABELS: Record<RoomId, string> = {
@@ -65,7 +68,59 @@ export const ROOM_LABELS: Record<RoomId, string> = {
   hidden: '機密標本室',
 };
 
+export interface VenueDisplayMeta {
+  themeId: VenueThemeId;
+  doorCode: string;
+  tierLabel: string;
+  shortName: string;
+  fullName: string;
+  accentHex: string;
+  portalX: number;
+}
+
+export const VENUE_ORDER: VenueThemeId[] = ['hospital', 'morgue', 'manor', 'lab'];
+
+export const VENUE_META: Record<VenueThemeId, VenueDisplayMeta> = {
+  hospital: {
+    themeId: 'hospital',
+    doorCode: '01',
+    tierLabel: '第一館',
+    shortName: '廢棄醫院',
+    fullName: '第一館 ‧ 廢棄醫院',
+    accentHex: '#34d399',
+    portalX: -9.0,
+  },
+  manor: {
+    themeId: 'manor',
+    doorCode: '02',
+    tierLabel: '第二館',
+    shortName: '古宅深院',
+    fullName: '第二館 ‧ 古宅深院',
+    accentHex: '#f59e0b',
+    portalX: -4.4,
+  },
+  lab: {
+    themeId: 'lab',
+    doorCode: '03',
+    tierLabel: '第三館',
+    shortName: '地下實驗室',
+    fullName: '第三館 ‧ 地下實驗室',
+    accentHex: '#38bdf8',
+    portalX: 0.1,
+  },
+  morgue: {
+    themeId: 'morgue',
+    doorCode: '04',
+    tierLabel: '擴充翼',
+    shortName: '停屍間翼',
+    fullName: '第一館擴充 ‧ 停屍間高壓翼',
+    accentHex: '#7dd3fc',
+    portalX: 4.5,
+  },
+};
+
 export const CAMERA_PRESETS: CameraPreset[] = [
+  // === Shared / Hall-1 (廢棄醫院) Cameras ===
   {
     id: 'overview',
     code: 'OVR',
@@ -86,6 +141,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     label: '醫院長廊',
     position: [-1.2, 10.2, 18.2],
     target: [-7.1, 0.9, 12.6],
+    venueTheme: 'hospital',
   },
   {
     id: 'cam_corridor',
@@ -93,6 +149,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     label: '主走廊',
     position: [1.8, 7.6, 11.4],
     target: [6.4, 0.9, 3.6],
+    venueTheme: 'hospital',
   },
   {
     id: 'cam_ward_icu',
@@ -100,6 +157,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     label: '病房與重症',
     position: [1.5, 9.2, 6.8],
     target: [1.0, 0.8, -2.2],
+    venueTheme: 'hospital',
   },
   {
     id: 'cam_pharmacy',
@@ -107,6 +165,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     label: '藥劑室',
     position: [-7.2, 6.4, 3.8],
     target: [-9.2, 0.9, -2.5],
+    venueTheme: 'hospital',
   },
   {
     id: 'cam_linen',
@@ -114,6 +173,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     label: '布草房',
     position: [15.4, 7.2, 11.0],
     target: [11.2, 0.9, 4.4],
+    venueTheme: 'hospital',
   },
   {
     id: 'cam_archive',
@@ -121,8 +181,258 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     label: '事故檔案室',
     position: [15.4, 10.6, 10.6],
     target: [13.1, 0.9, -1.6],
+    venueTheme: 'hospital',
+  },
+
+  // === Wing-4 (停屍間／高壓翼, X -14..14, Z -4..10, connected to Door 04 X=4.5) ===
+  {
+    id: 'cam_morgue_vault',
+    code: 'MRG-01',
+    label: '冷凍停屍櫃廳',
+    position: [-8.5, 9.4, 10.8],
+    target: [-8.5, 0.8, -0.5],
+    venueTheme: 'morgue',
+  },
+  {
+    id: 'cam_morgue_autopsy',
+    code: 'MRG-02',
+    label: '法醫解剖主室',
+    position: [1.0, 9.4, 10.6],
+    target: [1.0, 0.8, -0.5],
+    venueTheme: 'morgue',
+  },
+  {
+    id: 'cam_morgue_cold',
+    code: 'MRG-03',
+    label: '零下冷庫',
+    position: [8.8, 9.4, 10.8],
+    target: [8.8, 0.8, -0.5],
+    venueTheme: 'morgue',
+  },
+  {
+    id: 'cam_morgue_prep',
+    code: 'MRG-04',
+    label: '收屍與高壓室',
+    position: [1.0, 10.2, 17.5],
+    target: [1.0, 0.8, 6.5],
+    venueTheme: 'morgue',
+  },
+
+  // === Hall-2 (古宅深院, X -16.5..9.5, Z -12..10, connected to Door 02 X=-4.4) ===
+  {
+    id: 'cam_manor_court',
+    code: 'MNR-01',
+    label: '青石前庭',
+    position: [-3.5, 11.2, 18.2],
+    target: [-3.5, 0.8, 6.5],
+    venueTheme: 'manor',
+  },
+  {
+    id: 'cam_manor_study',
+    code: 'MNR-02',
+    label: '西廂書齋',
+    position: [-12.5, 9.8, 10.5],
+    target: [-12.5, 0.8, -1.5],
+    venueTheme: 'manor',
+  },
+  {
+    id: 'cam_manor_shrine',
+    code: 'MNR-03',
+    label: '中堂祠堂',
+    position: [-2.8, 10.2, 4.2],
+    target: [-2.8, 0.8, -7.8],
+    venueTheme: 'manor',
+  },
+  {
+    id: 'cam_manor_secret',
+    code: 'MNR-04',
+    label: '機關藏寶室',
+    position: [-12.4, 9.2, 1.5],
+    target: [-12.4, 0.8, -8.5],
+    venueTheme: 'manor',
+  },
+
+  // === Hall-3 (地下實驗室, X -13..13, Z -12..10, connected to Door 03 X=0.1) ===
+  {
+    id: 'cam_lab_command',
+    code: 'LAB-01',
+    label: '中央監控室',
+    position: [0.0, 10.8, 13.8],
+    target: [0.0, 0.8, 0.5],
+    venueTheme: 'lab',
+  },
+  {
+    id: 'cam_lab_tanks',
+    code: 'LAB-02',
+    label: '培養槽主廳',
+    position: [0.0, 10.6, 4.0],
+    target: [0.0, 0.8, -7.5],
+    venueTheme: 'lab',
+  },
+  {
+    id: 'cam_lab_bio',
+    code: 'LAB-03',
+    label: '生化離心室',
+    position: [-9.8, 10.2, 11.2],
+    target: [-9.8, 0.8, -0.5],
+    venueTheme: 'lab',
+  },
+  {
+    id: 'cam_lab_backstage',
+    code: 'LAB-04',
+    label: '演員後台動線',
+    position: [9.5, 11.5, 15.8],
+    target: [9.5, 0.8, 2.2],
+    venueTheme: 'lab',
   },
 ];
+
+/** Overview camera framing tuned to each venue's exact Hub-connected footprint */
+export function getVenueOverviewPreset(venue: VenueThemeId): {
+  position: [number, number, number];
+  target: [number, number, number];
+} {
+  if (venue === 'manor') {
+    return { position: [-3.5, 31.5, 34.5], target: [-3.5, 0.6, 5.5] };
+  }
+  if (venue === 'lab') {
+    return { position: [0.0, 31.5, 34.5], target: [0.0, 0.6, 5.5] };
+  }
+  if (venue === 'morgue') {
+    return { position: [0.0, 29.0, 34.5], target: [0.0, 0.6, 8.8] };
+  }
+  return { position: [1.6, 33.2, 39.2], target: [1.8, 0.4, 9.6] };
+}
+
+/** Returns only the camera presets relevant to the currently active folded venue */
+export function getCameraPresetsForVenue(venue: VenueThemeId): CameraPreset[] {
+  return CAMERA_PRESETS.filter((c) => !c.venueTheme || c.venueTheme === venue);
+}
+
+/**
+ * Hub-connected single-path linear waypoints for each spatial-folded expansion venue.
+ * Guests register at Hub Desk -> pass through ONLY that venue's Hub North Portal Door
+ * -> traverse its bent sightline-blocking entry corridor -> explore its themed rooms
+ * -> enter its Exit Teleport Portal -> emerge at Hub West Return Portal -> exit.
+ */
+export function buildExpansionWaypoints(
+  themeId: Exclude<VenueThemeId, 'hospital'>,
+): Waypoint[] {
+  if (themeId === 'manor') {
+    // Connected directly to Hub Portal 02 (X = -4.4, Z = 17.0) -> Bent Timber Corridor -> 9-room Old Manor (X -16.5..9.5, Z -12..10)
+    return [
+      { x: -3.2, z: 22.25, room: 'hub', actionHint: 'register', dwellBase: 1.4 },
+      { x: -4.4, z: 18.6, room: 'hub', actionHint: 'walk', dwellBase: 0.1 },
+      { x: -4.4, z: 17.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      // Bent sightline-blocking timber entry corridor (Z 10..17)
+      { x: -4.4, z: 15.2, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -1.4, z: 15.2, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -1.4, z: 12.2, room: 'entry_corridor', actionHint: 'inspect', dwellBase: 0.7, doorway: true },
+      { x: -2.6, z: 10.0, room: 'lobby', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      // Outer Bluestone Courtyard (well & gnarled tree)
+      { x: -3.6, z: 7.4, room: 'corridor', actionHint: 'inspect', dwellBase: 1.5 },
+      // Steward's Counting Room (SW)
+      { x: -8.7, z: 5.4, room: 'ward', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -12.0, z: 5.4, room: 'ward', actionHint: 'inspect', dwellBase: 1.4 },
+      { x: -8.7, z: 5.4, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      // Winding Veranda & Brass Combination Lock
+      { x: -2.6, z: 2.2, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -4.5, z: -1.2, room: 'pharmacy', actionHint: 'pharmacy_puzzle', dwellBase: 2.6 },
+      // West Wing Scholar's Study
+      { x: -8.7, z: -2.6, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -11.5, z: -2.6, room: 'pharmacy', actionHint: 'inspect', dwellBase: 1.5 },
+      { x: -8.7, z: -2.6, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      // Grand Ancestral Shrine Hall (深院舊事 scroll & altar)
+      { x: -2.6, z: -3.4, room: 'archive', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -2.6, z: -8.8, room: 'archive', actionHint: 'archive_finale', dwellBase: 2.6 },
+      // Bent Back-Garden Exit Corridor -> Amber Exit Teleport Portal (X = 9.0, Z = -9.6)
+      { x: 3.5, z: -8.2, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: 5.0, z: -8.2, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: 5.0, z: -10.4, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: 8.6, z: -9.6, room: 'exit_corridor', actionHint: 'portal_enter', dwellBase: 0.5, doorway: true },
+      // Teleports to Hub West Return Portal -> Exit South
+      { x: -12.4, z: 21.0, room: 'hub', actionHint: 'portal_arrive', dwellBase: 0.4, doorway: true },
+      { x: -9.2, z: 22.8, room: 'hub', actionHint: 'walk', dwellBase: 0.1 },
+      { x: -3.2, z: 24.4, room: 'hub', actionHint: 'exit', dwellBase: 0.1 },
+    ];
+  }
+
+  if (themeId === 'lab') {
+    // Connected directly to Hub Portal 03 (X = 0.1, Z = 17.0) -> Bent Steel Airlock Corridor -> 9-room Bio-Lab (X -13..13, Z -12..10)
+    return [
+      { x: -3.2, z: 22.25, room: 'hub', actionHint: 'register', dwellBase: 1.4 },
+      { x: 0.1, z: 21.6, room: 'hub', actionHint: 'walk', dwellBase: 0.1 },
+      { x: 0.1, z: 17.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      // Bent sightline-blocking steel airlock corridor (Z 10..17)
+      { x: 0.1, z: 15.2, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -2.8, z: 15.2, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -2.8, z: 12.2, room: 'entry_corridor', actionHint: 'inspect', dwellBase: 0.7, doorway: true },
+      { x: -3.0, z: 10.0, room: 'lobby', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      // Decontamination Airlock
+      { x: -3.0, z: 6.4, room: 'corridor', actionHint: 'inspect', dwellBase: 1.2 },
+      // Central Command & Surveillance Hub
+      { x: -3.0, z: 3.8, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -0.2, z: 1.8, room: 'pharmacy', actionHint: 'pharmacy_puzzle', dwellBase: 2.2 },
+      // Bio-Analysis & Centrifuge Lab (West)
+      { x: -6.8, z: -2.6, room: 'ward', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -9.8, z: -1.4, room: 'ward', actionHint: 'inspect', dwellBase: 1.6 },
+      { x: -6.8, z: -2.6, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      // Main Bio-Containment Tank Bay (6 glowing tanks!)
+      { x: -0.3, z: -3.4, room: 'icu', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: -0.3, z: -8.6, room: 'archive', actionHint: 'archive_finale', dwellBase: 2.6 },
+      // Back through Command -> Pressurized Exit Vestibule -> Steel-Blue Exit Portal (X = 6.0, Z = 7.2)
+      { x: -0.3, z: -3.4, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: 4.8, z: 1.8, room: 'corridor', actionHint: 'walk', dwellBase: 0.1 },
+      { x: 4.8, z: 3.8, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: 4.8, z: 7.2, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+      { x: 5.45, z: 7.2, room: 'exit_corridor', actionHint: 'portal_enter', dwellBase: 0.5, doorway: true },
+      // Teleports to Hub West Return Portal -> Exit South
+      { x: -12.4, z: 21.0, room: 'hub', actionHint: 'portal_arrive', dwellBase: 0.4, doorway: true },
+      { x: -9.2, z: 22.8, room: 'hub', actionHint: 'walk', dwellBase: 0.1 },
+      { x: -3.2, z: 24.4, room: 'hub', actionHint: 'exit', dwellBase: 0.1 },
+    ];
+  }
+
+  // themeId === 'morgue': Connected directly to Hub Portal 04 (X = 4.5, Z = 17.0) -> Bent Cryo Corridor -> 8-room Morgue Wing (X -14..14, Z -4..10)
+  return [
+    { x: -3.2, z: 22.25, room: 'hub', actionHint: 'register', dwellBase: 1.4 },
+    { x: 4.5, z: 21.6, room: 'hub', actionHint: 'walk', dwellBase: 0.1 },
+    { x: 4.5, z: 17.0, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    // Bent sightline-blocking cryo corridor (Z 10..17)
+    { x: 4.5, z: 15.2, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 1.8, z: 15.2, room: 'entry_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 1.8, z: 12.2, room: 'entry_corridor', actionHint: 'inspect', dwellBase: 0.7, doorway: true },
+    { x: 1.8, z: 10.0, room: 'lobby', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    // High-Voltage Shock Prep Room -> Central Frost Spine Corridor
+    { x: 1.8, z: 6.8, room: 'corridor', actionHint: 'inspect', dwellBase: 1.2 },
+    { x: 1.6, z: 4.5, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 1.6, z: 3.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.1 },
+    // West down Frost Spine -> 4-Bank Cryo Mortuary Vault
+    { x: -8.5, z: 3.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.1 },
+    { x: -8.5, z: 1.5, room: 'ward', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: -8.5, z: -0.6, room: 'ward', actionHint: 'inspect', dwellBase: 2.0 },
+    { x: -8.5, z: 1.5, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: -8.5, z: 3.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.1 },
+    // East along Frost Spine -> Central Autopsy Theater (Twin Autopsy Tables)
+    { x: 1.0, z: 3.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.1 },
+    { x: 1.0, z: 1.5, room: 'icu', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 1.0, z: -0.8, room: 'archive', actionHint: 'archive_finale', dwellBase: 2.4 },
+    { x: 1.0, z: 1.5, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    // East to -8°C Deep Freeze Chamber -> Bent Exit Corridor -> Ice-Blue Exit Portal (X = 13.5, Z = 7.4)
+    { x: 7.5, z: 3.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.1 },
+    { x: 7.5, z: 1.5, room: 'pharmacy', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 7.5, z: -0.6, room: 'pharmacy', actionHint: 'pharmacy_puzzle', dwellBase: 1.8 },
+    { x: 7.5, z: 3.0, room: 'corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 8.2, z: 4.5, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 8.2, z: 8.6, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 11.8, z: 8.6, room: 'exit_corridor', actionHint: 'walk', dwellBase: 0.08, doorway: true },
+    { x: 13.2, z: 7.4, room: 'exit_corridor', actionHint: 'portal_enter', dwellBase: 0.5, doorway: true },
+    // Teleports to Hub West Return Portal -> Exit South
+    { x: -12.4, z: 21.0, room: 'hub', actionHint: 'portal_arrive', dwellBase: 0.4, doorway: true },
+    { x: -9.2, z: 22.8, room: 'hub', actionHint: 'walk', dwellBase: 0.1 },
+    { x: -3.2, z: 24.4, room: 'hub', actionHint: 'exit', dwellBase: 0.1 },
+  ];
+}
 
 /**
  * Strictly linear one-way tour route (ZERO backtracking!):
@@ -522,42 +832,58 @@ export const MILESTONES: MilestoneDef[] = [
 export const EXPANSION_BLUEPRINTS: ExpansionVenueDef[] = [
   {
     id: 'venue_hospital',
+    themeId: 'hospital',
+    cameraPresetId: 'overview',
     name: '第一館：廢棄醫院',
     orientation: '平衡偏恐怖 · 機械機關為主',
     paletteDesc: '冷綠螢光燈、局部暖黃檯燈、貼地薄霧',
     requiredCash: 0,
     requiredReputation: 0,
+    passiveRevenueBonus: 0,
+    reputationBonus: 0,
     summary: '1980 年代封院事故殘留現場，線性主走廊串聯病房、藥劑室必經謎題、布草房與檔案室終點。',
     statusLabel: '營運中',
   },
   {
     id: 'venue_morgue_wing',
+    themeId: 'morgue',
+    cameraPresetId: 'overview',
     name: '第一館擴充槽位：停屍間 / 高壓翼',
-    orientation: '高壓恐怖擴建 · 病房區後段高潮',
+    orientation: '高壓恐怖擴建 · 8 房獨立低溫動線',
     paletteDesc: '低溫冰藍金屬反光、重度貼地冷霧',
     requiredCash: 4500,
     requiredReputation: 70,
-    summary: '保留於病房區後段之高壓特殊房槽位，待前期營運成熟後導入獨立高張力演出。',
+    passiveRevenueBonus: 260,
+    reputationBonus: 5,
+    summary: '解封大廳 04 號冰藍折疊門並開啟獨立 8 房停屍間高壓翼（冷凍停屍櫃廳、雙解剖台主室、零下冷庫與無名密庫），解鎖後將持續獨立營運接客。',
     statusLabel: '後期規劃',
   },
   {
     id: 'venue_manor',
+    themeId: 'manor',
+    cameraPresetId: 'overview',
     name: '第二主題館：古宅深院',
-    orientation: '密室逃脫取向 · 重機關鏈與解謎',
+    orientation: '密室逃脫取向 · 9 房重機關鏈與解謎',
     paletteDesc: '暖燭火與深檀木影、青石庭院薄煙',
     requiredCash: 6500,
     requiredReputation: 78,
-    summary: '著重多層密碼鎖、機關牆與家族線索推理，並導入遊客分類（學生團、情侶團）與後台快速動線。',
+    passiveRevenueBonus: 480,
+    reputationBonus: 7,
+    summary: '解封大廳 02 號琥珀折疊門並開啟 9 房古宅深院（青石古井前庭、西廂書齋、東廂茶室、中堂祠堂與機關藏寶密室），與第一館同步持續營運。',
     statusLabel: '籌備門檻',
   },
   {
     id: 'venue_lab',
+    themeId: 'lab',
+    cameraPresetId: 'overview',
     name: '第三主題館：地下實驗室',
-    orientation: '高驚嚇鬼屋取向 · 演員與機械雙動線',
+    orientation: '高驚嚇鬼屋取向 · 9 房演員與機械雙動線',
     paletteDesc: '警示紅燈、不鏽鋼冷白光、氣閘蒸氣',
     requiredCash: 12000,
     requiredReputation: 88,
-    summary: '開放 NPC 演員排班、後台隱蔽通道與高單價包場營運，邁向連鎖驚魂品牌。',
+    passiveRevenueBonus: 820,
+    reputationBonus: 9,
+    summary: '解封大廳 03 號鋼藍折疊門並開啟 9 房地下實驗室（六座培養液體主槽廳、雙控制台、生化離心室、零號樣本密室與演員後台通道），全時並行接客。',
     statusLabel: '品牌階段',
   },
 ];

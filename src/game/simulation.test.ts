@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildTourWaypoints } from './catalog';
 import {
   canPurchaseUpgrade,
+  canUnlockExpansionVenue,
   computeVenueMetrics,
   createInitialGameState,
   executeForcedStop,
@@ -14,6 +15,8 @@ import {
   saveToSlot,
   setTicketPrice,
   stepSimulation,
+  switchActiveVenue,
+  unlockExpansionVenue,
   type StorageLike,
 } from './simulation';
 import {
@@ -360,3 +363,105 @@ test('camera-facing outer perimeter wall cutaway hides closest facing walls and 
   const stayVisible = computeCutawaySides(0.28, 0.96, { north: false, south: true, east: false, west: false });
   assert.equal(stayVisible.east, false);
 });
+
+test('expansion venues enforce dual cash + reputation thresholds, boost reputation, and persist in saves', () => {
+  let state = createInitialGameState(9901);
+  assert.deepEqual(state.unlockedVenues, ['hospital']);
+
+  // Initially blocked by reputation & cash
+  const blocked = canUnlockExpansionVenue(state, 'morgue');
+  assert.equal(blocked.allowed, false);
+
+  // Meet reputation (70) but still short on cash ($4,500)
+  state = { ...state, reputation: 72, cash: 2000, completedMilestones: ['ms_rep_60'] };
+  assert.equal(canUnlockExpansionVenue(state, 'morgue').allowed, false);
+
+  // Meet both thresholds -> unlock Morgue Wing
+  state = { ...state, cash: 5000 };
+  const unlocked = unlockExpansionVenue(state, 'morgue');
+  assert.equal(unlocked.ok, true);
+  assert.equal(unlocked.nextState.cash, 500);
+  assert.equal(unlocked.nextState.reputation, 77); // +5 prestige boost
+  assert.deepEqual(unlocked.nextState.unlockedVenues, ['hospital', 'morgue']);
+
+  // Cannot unlock twice
+  assert.equal(canUnlockExpansionVenue(unlocked.nextState, 'morgue').allowed, false);
+
+  // Persists across save/load
+  const storage = new MemoryStorage();
+  saveToSlot(3, unlocked.nextState, storage);
+  const loaded = loadFromSlot(3, storage);
+  assert.ok(loaded);
+  assert.deepEqual(loaded.unlockedVenues, ['hospital', 'morgue']);
+});
+
+test('switching activeVenue keeps locked venues blocked while running all unlocked venues continuously in parallel', () => {
+  let state = createInitialGameState(31415);
+  state = { ...state, cash: 10000, reputation: 85, completedMilestones: ['ms_rep_60', 'ms_brand_ready'] };
+
+  // Locked venue cannot be switched to
+  assert.equal(switchActiveVenue(state, 'manor').activeVenue, 'hospital');
+  assert.equal(switchActiveVenue(state, 'lab').activeVenue, 'hospital');
+
+  // Unlock Manor -> immediately seeds live tour group in expansionRuns.manor
+  const unlocked = unlockExpansionVenue(state, 'manor');
+  assert.equal(unlocked.ok, true);
+  state = unlocked.nextState;
+  assert.ok(state.expansionRuns.manor);
+  assert.ok(state.expansionRuns.manor.guests.length >= 2);
+
+  // Switch activeVenue to Manor while Lab remains locked
+  state = switchActiveVenue(state, 'manor');
+  assert.equal(state.activeVenue, 'manor');
+  assert.equal(switchActiveVenue(state, 'lab').activeVenue, 'manor');
+
+  // Step simulation: BOTH Hospital guests AND Manor guests advance simultaneously!
+  const hospStartX = state.guests[0].x;
+  const hospStartZ = state.guests[0].z;
+  const manorStartX = state.expansionRuns.manor!.guests[0].x;
+  const manorStartZ = state.expansionRuns.manor!.guests[0].z;
+  const cashBefore = state.cash;
+
+  state.speedMultiplier = 4;
+  let sawManorTeleport = false;
+  let sawManorReturnCharge = false;
+  let manorSessionsCompleted = 0;
+
+  for (let i = 0; i < 1600; i++) {
+    state = stepSimulation(state, 0.05);
+    const mRun = state.expansionRuns.manor!;
+    if (mRun.returnPortalCharge > 0.35) sawManorReturnCharge = true;
+    if (mRun.guests.some((g) => g.justTeleported)) sawManorTeleport = true;
+    if (mRun.sessionCount > manorSessionsCompleted) {
+      manorSessionsCompleted = mRun.sessionCount;
+    }
+    if (manorSessionsCompleted >= 1 && mRun.status === 'running' && mRun.guests.length >= 2) {
+      break;
+    }
+  }
+
+  // Hospital also advanced continuously while player was viewing Manor
+  const hospMoved =
+    state.sessionCount > manorSessionsCompleted ||
+    Math.hypot(
+      (state.guests[0]?.x ?? hospStartX) - hospStartX,
+      (state.guests[0]?.z ?? hospStartZ) - hospStartZ,
+    ) > 1.0;
+  assert.equal(hospMoved, true, 'Hospital must continue running in background while viewing Manor');
+
+  const mRunFinal = state.expansionRuns.manor!;
+  assert.ok(
+    manorSessionsCompleted >= 1 ||
+      Math.hypot(
+        (mRunFinal.guests[0]?.x ?? manorStartX) - manorStartX,
+        (mRunFinal.guests[0]?.z ?? manorStartZ) - manorStartZ,
+      ) > 2.0,
+    'Manor must advance and complete tour sessions continuously',
+  );
+  assert.equal(sawManorReturnCharge, true, 'Hub return portal must charge before Manor guests emerge');
+  assert.equal(sawManorTeleport, true, 'Manor guests must teleport via exit portal back to Hub');
+  assert.ok(manorSessionsCompleted >= 1, 'Manor should complete at least one full tour session');
+  assert.equal(mRunFinal.status, 'running', 'Manor should spawn a fresh tour group after intermission');
+  assert.ok(state.cash > cashBefore, 'Completed Manor tour should earn real cash revenue');
+});
+

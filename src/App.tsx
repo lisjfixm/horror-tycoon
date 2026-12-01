@@ -19,6 +19,8 @@ import {
   saveToSlot,
   setTicketPrice,
   stepSimulation,
+  switchActiveVenue,
+  unlockExpansionVenue,
 } from './game/simulation';
 import type {
   AppMode,
@@ -26,6 +28,7 @@ import type {
   GameState,
   GuestScreenProjection,
   SaveSlotMeta,
+  VenueThemeId,
 } from './game/types';
 import { HospitalSceneController } from './three/HospitalScene';
 
@@ -179,7 +182,7 @@ export default function App() {
     setMode('playing');
     setActiveDrawer(null);
     setActiveCamera('overview');
-    sceneControllerRef.current?.snapToGameplayOverview();
+    sceneControllerRef.current?.snapToGameplayOverview(loaded?.activeVenue ?? 'hospital');
     soundRef.current?.playClick();
     soundRef.current?.startAmbientHum();
   }, [commitState]);
@@ -300,7 +303,9 @@ export default function App() {
       if (loaded) {
         commitState(loaded, false);
         setActiveDrawer(null);
+        setActiveCamera('overview');
         setMode('playing');
+        sceneControllerRef.current?.snapToGameplayOverview(loaded.activeVenue);
         soundRef.current?.playClick();
       }
     },
@@ -319,6 +324,35 @@ export default function App() {
     setActiveDrawer('upgrades');
     soundRef.current?.playClick();
   }, [commitState]);
+
+  const handleSwitchVenue = useCallback(
+    (themeId: VenueThemeId) => {
+      const next = switchActiveVenue(gameStateRef.current, themeId);
+      if (next.activeVenue === themeId) {
+        commitState(next, false);
+        setActiveDrawer(null);
+        setActiveCamera('overview');
+        sceneControllerRef.current?.setCameraPreset('overview', themeId);
+        soundRef.current?.playClick();
+      }
+    },
+    [commitState],
+  );
+
+  const handleUnlockVenue = useCallback(
+    (themeId: VenueThemeId) => {
+      const res = unlockExpansionVenue(gameStateRef.current, themeId);
+      if (res.ok && res.venue) {
+        const switched = switchActiveVenue(res.nextState, themeId);
+        commitState(switched, true);
+        setActiveDrawer(null);
+        setActiveCamera('overview');
+        sceneControllerRef.current?.setCameraPreset('overview', themeId);
+        soundRef.current?.playSettlementChime();
+      }
+    },
+    [commitState],
+  );
 
   const metrics = useMemo(
     () => computeVenueMetrics(gameState.purchasedUpgrades),
@@ -366,6 +400,7 @@ export default function App() {
             activeDrawer={activeDrawer}
             onToggleCollapse={() => setDockCollapsed((c) => !c)}
             onSelectCamera={handleSelectCamera}
+            onSwitchVenue={handleSwitchVenue}
             onOpenDrawer={(tab) => {
               setActiveDrawer(tab);
               soundRef.current?.playClick();
@@ -382,6 +417,8 @@ export default function App() {
             saveSlots={saveSlots}
             onClose={() => setActiveDrawer(null)}
             onBuyUpgrade={handleBuyUpgrade}
+            onUnlockVenue={handleUnlockVenue}
+            onSwitchVenue={handleSwitchVenue}
             onGracefulStop={handleGracefulStop}
             onForcedStop={handleForcedStop}
             onResume={handleResumeOps}

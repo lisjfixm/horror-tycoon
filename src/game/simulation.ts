@@ -1,15 +1,18 @@
 import {
   ACTIVE_VENUE_THEME,
+  buildExpansionWaypoints,
   buildTourWaypoints,
+  EXPANSION_BLUEPRINTS,
   GUEST_NAMES,
   GUEST_PANTS_PALETTE,
   GUEST_SHIRT_PALETTE,
   MILESTONES,
-  ROOM_LABELS,
   UPGRADE_CATALOG,
 } from './catalog';
 import type {
   BalanceState,
+  ExpansionVenueDef,
+  ExpansionVenueRunState,
   GameState,
   GuestState,
   PropTriggerState,
@@ -18,6 +21,7 @@ import type {
   SessionReport,
   UpgradeDef,
   VenueMetrics,
+  VenueThemeId,
 } from './types';
 import {
   getCollisionWalls,
@@ -257,6 +261,9 @@ export function createInitialGameState(seed = 20261129): GameState {
     venueStatus: 'running',
     speedMultiplier: 1,
     purchasedUpgrades: initialUpgrades,
+    unlockedVenues: ['hospital'],
+    activeVenue: 'hospital',
+    expansionRuns: {},
     discoveredSpecials: [],
     completedMilestones: [],
     intermissionTimer: 0,
@@ -268,6 +275,280 @@ export function createInitialGameState(seed = 20261129): GameState {
     activeEventBanner: null,
     pendingSettlementModal: null,
     rngSeed: nextSeed,
+  };
+}
+
+/** Creates a live background tour group & runtime state for an unlocked expansion venue */
+export function createExpansionVenueRun(
+  themeId: Exclude<VenueThemeId, 'hospital'>,
+  seedInput: number,
+  sessionNumber = 1,
+): { run: ExpansionVenueRunState; nextSeed: number } {
+  let seed = seedInput;
+  const rSize = nextRand(seed);
+  seed = rSize.nextSeed;
+  const groupSize = 2 + Math.floor(rSize.value * 2); // 2-3 guests per expansion tour group
+  const guests: GuestState[] = [];
+
+  const themeOffset = themeId === 'manor' ? 2 : themeId === 'lab' ? 5 : 8;
+  for (let i = 0; i < groupSize; i++) {
+    const r1 = nextRand(seed);
+    seed = r1.nextSeed;
+    const r2 = nextRand(seed);
+    seed = r2.nextSeed;
+    const r3 = nextRand(seed);
+    seed = r3.nextSeed;
+
+    const nameIdx = (sessionNumber * 3 + themeOffset + i * 5) % GUEST_NAMES.length;
+    const shirtColor = GUEST_SHIRT_PALETTE[(sessionNumber + themeOffset + i) % GUEST_SHIRT_PALETTE.length];
+    const pantsColor = GUEST_PANTS_PALETTE[(sessionNumber + themeOffset + i * 2) % GUEST_PANTS_PALETTE.length];
+
+    guests.push({
+      id: `g_${themeId}_${sessionNumber}_${i}`,
+      name: GUEST_NAMES[nameIdx],
+      shirtColor,
+      pantsColor,
+      hairColor: (i + themeOffset) % 2 === 0 ? 0x1c1917 : 0x3a2c22,
+      boldness: 0.3 + r1.value * 0.65,
+      puzzleSkill: 0.4 + r2.value * 0.55,
+      curiosity: 0.35 + r3.value * 0.6,
+      x: -3.6 + (i % 2) * 0.72,
+      z: 24.0 - Math.floor(i / 2) * 0.45,
+      rotationY: Math.PI,
+      speed: 2.25 + (i % 3) * 0.14,
+      waypointIndex: 0,
+      action: 'walking',
+      actionTimer: 0,
+      reactionCooldown: 0,
+      scareCount: 0,
+      stuckSeconds: 0,
+      photoCount: 0,
+      satisfactionContrib: 0,
+      hasFlashlight: i === 0 || r3.value > 0.4,
+      flashPulse: 0,
+      currentRoom: 'hub',
+      exited: false,
+    });
+  }
+
+  return {
+    run: {
+      themeId,
+      guests,
+      sessionElapsed: 0,
+      intermissionTimer: 0,
+      status: 'running',
+      sessionCount: sessionNumber - 1,
+      returnPortalCharge: 0,
+      exitPortalPulse: 0,
+    },
+    nextSeed: seed,
+  };
+}
+
+/** Advances one unlocked expansion venue continuously in real time (even while player views another venue) */
+function tickExpansionVenueRun(
+  run: ExpansionVenueRunState,
+  ticketPrice: number,
+  dt: number,
+  seedInput: number,
+): {
+  nextRun: ExpansionVenueRunState;
+  earnedCash: number;
+  servedGuests: number;
+  completedSession: boolean;
+  nextSeed: number;
+} {
+  let seed = seedInput;
+  if (run.status === 'intermission') {
+    const rem = run.intermissionTimer - dt;
+    if (rem <= 0) {
+      const created = createExpansionVenueRun(run.themeId, seed, run.sessionCount + 1);
+      return {
+        nextRun: {
+          ...created.run,
+          sessionCount: run.sessionCount,
+        },
+        earnedCash: 0,
+        servedGuests: 0,
+        completedSession: false,
+        nextSeed: created.nextSeed,
+      };
+    }
+    return {
+      nextRun: {
+        ...run,
+        intermissionTimer: rem,
+        returnPortalCharge: Math.max(0, run.returnPortalCharge - dt * 1.4),
+        exitPortalPulse: Math.max(0, run.exitPortalPulse - dt * 1.4),
+      },
+      earnedCash: 0,
+      servedGuests: 0,
+      completedSession: false,
+      nextSeed: seed,
+    };
+  }
+
+  const waypoints = buildExpansionWaypoints(run.themeId);
+  let allExited = true;
+
+  const nextGuests = run.guests.map((guest, idx) => {
+    if (guest.exited) return guest;
+    allExited = false;
+    const g: GuestState = { ...guest, justTeleported: false };
+    if (g.flashPulse > 0) g.flashPulse = Math.max(0, g.flashPulse - dt * 2.5);
+
+    const wp = waypoints[Math.min(g.waypointIndex, waypoints.length - 1)];
+    g.currentRoom = wp.room;
+
+    const angle = (idx / Math.max(1, run.guests.length)) * Math.PI * 2;
+    const spread = wp.doorway ? 0.12 : 0.34;
+    const targetX = wp.x + Math.cos(angle) * spread;
+    const targetZ = wp.z + Math.sin(angle) * spread;
+    const dx = targetX - g.x;
+    const dz = targetZ - g.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (g.actionTimer > 0) {
+      g.actionTimer -= dt;
+      if (g.actionTimer <= 0) {
+        if (wp.actionHint === 'portal_enter') {
+          const arriveWp = waypoints[Math.min(waypoints.length - 1, g.waypointIndex + 1)];
+          g.x = arriveWp.x;
+          g.z = arriveWp.z + ((idx % 3) - 1) * 0.2;
+          g.rotationY = Math.PI / 2;
+          g.justTeleported = true;
+          g.action = 'walking';
+          g.waypointIndex = Math.min(waypoints.length - 1, g.waypointIndex + 1);
+          g.currentRoom = 'hub';
+          return g;
+        }
+        g.action = 'walking';
+        if (g.waypointIndex >= waypoints.length - 1) {
+          g.exited = true;
+          g.action = 'exited';
+        } else {
+          g.waypointIndex += 1;
+        }
+      }
+      return g;
+    }
+
+    if (dist > 0.2) {
+      const step = Math.min(dist, g.speed * dt);
+      g.x += (dx / dist) * step;
+      g.z += (dz / dist) * step;
+      g.rotationY = Math.atan2(dx, dz);
+      g.action = 'walking';
+      return g;
+    }
+
+    const rRoll = nextRand(seed);
+    seed = rRoll.nextSeed;
+
+    switch (wp.actionHint) {
+      case 'register':
+        g.action = 'registering';
+        g.actionTimer = wp.dwellBase * (0.85 + rRoll.value * 0.3);
+        g.rotationY = Math.PI;
+        break;
+      case 'pharmacy_puzzle':
+        g.action = 'solving';
+        g.actionTimer = wp.dwellBase * (0.85 + rRoll.value * 0.3);
+        break;
+      case 'archive_finale':
+        g.action = rRoll.value < 0.45 ? 'scared' : 'listening';
+        if (g.action === 'scared') g.scareCount += 1;
+        g.actionTimer = wp.dwellBase;
+        break;
+      case 'inspect':
+        g.action = rRoll.value < 0.4 ? 'photographing' : 'investigating';
+        if (g.action === 'photographing') {
+          g.photoCount += 1;
+          g.flashPulse = 1.0;
+        }
+        g.actionTimer = wp.dwellBase * (0.85 + rRoll.value * 0.3);
+        break;
+      case 'portal_enter':
+        g.action = 'portal_transit';
+        g.actionTimer = wp.dwellBase;
+        break;
+      case 'portal_arrive':
+        g.action = 'walking';
+        g.actionTimer = 0.15;
+        break;
+      case 'exit':
+        g.exited = true;
+        g.action = 'exited';
+        g.actionTimer = 0;
+        break;
+      default:
+        g.waypointIndex = Math.min(waypoints.length - 1, g.waypointIndex + 1);
+        break;
+    }
+
+    return g;
+  });
+
+  const anyInExitCorridor = nextGuests.some(
+    (g) => !g.exited && g.currentRoom === 'exit_corridor',
+  );
+  const anyEmergingAtReturnPortal = nextGuests.some(
+    (g) => !g.exited && g.currentRoom === 'hub' && g.waypointIndex >= waypoints.length - 3 && g.x < -8.0,
+  );
+  const returnPortalCharge =
+    anyInExitCorridor || anyEmergingAtReturnPortal
+      ? Math.min(1, run.returnPortalCharge + dt * 1.45)
+      : Math.max(0, run.returnPortalCharge - dt * 1.25);
+  const exitPortalPulse = anyInExitCorridor
+    ? Math.min(1, run.exitPortalPulse + dt * 1.6)
+    : Math.max(0, run.exitPortalPulse - dt * 1.2);
+
+  if (allExited || nextGuests.every((g) => g.exited)) {
+    const bp = EXPANSION_BLUEPRINTS.find((b) => b.themeId === run.themeId);
+    const groupSize = Math.max(1, run.guests.length);
+    const earnedCash = groupSize * ticketPrice + (bp?.passiveRevenueBonus ?? 240);
+    return {
+      nextRun: {
+        ...run,
+        guests: [],
+        status: 'intermission',
+        intermissionTimer: 4.0,
+        sessionElapsed: 0,
+        sessionCount: run.sessionCount + 1,
+        returnPortalCharge: 0,
+        exitPortalPulse: 0,
+      },
+      earnedCash,
+      servedGuests: groupSize,
+      completedSession: true,
+      nextSeed: seed,
+    };
+  }
+
+  return {
+    nextRun: {
+      ...run,
+      guests: nextGuests,
+      sessionElapsed: run.sessionElapsed + dt,
+      returnPortalCharge,
+      exitPortalPulse,
+    },
+    earnedCash: 0,
+    servedGuests: 0,
+    completedSession: false,
+    nextSeed: seed,
+  };
+}
+
+/** Switches the active spatial-folded venue currently materialized behind the Hub Lobby */
+export function switchActiveVenue(state: GameState, themeId: VenueThemeId): GameState {
+  const unlocked = state.unlockedVenues ?? ['hospital'];
+  if (!unlocked.includes(themeId)) return state;
+  if (state.activeVenue === themeId) return state;
+  return {
+    ...state,
+    activeVenue: themeId,
   };
 }
 
@@ -477,6 +758,14 @@ export function settleSession(
   if (!wasForcedStop && metrics.charterUnlocked && state.reputation >= 65) {
     charterRevenue = Math.round(320 + state.reputation * 2.5);
   }
+  // Passive chain-brand ticket & cross-hall synergy revenue from unlocked expansion venues
+  if (!wasForcedStop && state.unlockedVenues && state.unlockedVenues.length > 1) {
+    for (const bp of EXPANSION_BLUEPRINTS) {
+      if (bp.themeId !== 'hospital' && state.unlockedVenues.includes(bp.themeId)) {
+        charterRevenue += bp.passiveRevenueBonus;
+      }
+    }
+  }
 
   const maintenanceCost = wasForcedStop ? Math.round(metrics.maintenancePerSession * 0.5) : metrics.maintenancePerSession;
   const netProfit =
@@ -622,9 +911,58 @@ export interface StepCallbacks {
   onSessionSettled?: (report: SessionReport) => void;
 }
 
+/** Ticks every unlocked expansion venue continuously regardless of which venue the player is viewing */
+function stepAllExpansionVenues(state: GameState, dt: number): GameState {
+  const unlocked = state.unlockedVenues ?? ['hospital'];
+  const expThemes = unlocked.filter(
+    (t): t is Exclude<VenueThemeId, 'hospital'> => t !== 'hospital',
+  );
+  if (expThemes.length === 0) return state;
+
+  let seed = state.rngSeed;
+  let cashDelta = 0;
+  let servedDelta = 0;
+  let sessionDelta = 0;
+  let repDelta = 0;
+  const nextRuns: Partial<Record<Exclude<VenueThemeId, 'hospital'>, ExpansionVenueRunState>> = {
+    ...(state.expansionRuns ?? {}),
+  };
+
+  for (const theme of expThemes) {
+    let run = nextRuns[theme];
+    if (!run) {
+      const created = createExpansionVenueRun(theme, seed, 1);
+      run = created.run;
+      seed = created.nextSeed;
+    }
+    const res = tickExpansionVenueRun(run, state.ticketPrice, dt, seed);
+    nextRuns[theme] = res.nextRun;
+    seed = res.nextSeed;
+    if (res.completedSession) {
+      cashDelta += res.earnedCash;
+      servedDelta += res.servedGuests;
+      sessionDelta += 1;
+      if (res.nextRun.sessionCount % 2 === 0) {
+        repDelta += 1;
+      }
+    }
+  }
+
+  return {
+    ...state,
+    cash: state.cash + cashDelta,
+    totalEarned: state.totalEarned + cashDelta,
+    totalGuestsServed: state.totalGuestsServed + servedDelta,
+    sessionCount: state.sessionCount + sessionDelta,
+    reputation: Math.min(100, state.reputation + repDelta),
+    expansionRuns: nextRuns,
+    rngSeed: seed,
+  };
+}
+
 /**
- * Pure simulation tick advancing tour guests, mechanical triggers, pharmacy 2-stage puzzle,
- * archive finale lighting/tape, and between-session intermission.
+ * Pure simulation tick advancing Hall-1 tour guests, mechanical triggers, pharmacy 2-stage puzzle,
+ * archive finale lighting/tape, intermission, AND all unlocked expansion venues continuously in parallel.
  */
 export function stepSimulation(
   state: GameState,
@@ -634,24 +972,27 @@ export function stepSimulation(
   const dt = Math.min(rawDt, 0.05) * state.speedMultiplier;
   if (dt <= 0) return state;
 
-  // Construction mode: venue paused for upgrades, gentle idle animation only
-  if (state.venueStatus === 'construction') {
-    return state;
+  // Always tick all unlocked expansion venues continuously in the background!
+  const withExp = stepAllExpansionVenues(state, dt);
+
+  // Construction mode: Hall-1 paused for upgrades (unlocked expansion venues still ran above!)
+  if (withExp.venueStatus === 'construction') {
+    return withExp;
   }
 
-  const metrics = computeVenueMetrics(state.purchasedUpgrades);
+  const metrics = computeVenueMetrics(withExp.purchasedUpgrades);
 
-  // Intermission between tour groups
-  if (state.venueStatus === 'intermission') {
-    const nextTimer = state.intermissionTimer - dt;
+  // Intermission between tour groups (Hall-1)
+  if (withExp.venueStatus === 'intermission') {
+    const nextTimer = withExp.intermissionTimer - dt;
     if (nextTimer <= 0) {
       const { guests, groupType, nextSeed } = createTourGroup(
-        state.rngSeed,
+        withExp.rngSeed,
         metrics,
-        state.sessionCount + 1,
+        withExp.sessionCount + 1,
       );
       return {
-        ...state,
+        ...withExp,
         venueStatus: 'running',
         intermissionTimer: 0,
         sessionElapsed: 0,
@@ -662,12 +1003,13 @@ export function stepSimulation(
       };
     }
     return {
-      ...state,
+      ...withExp,
       intermissionTimer: nextTimer,
     };
   }
 
-  // Active running or scheduled stopping state
+  // Active running or scheduled stopping state (Hall-1 continues on top of withExp)
+  state = withExp;
   const waypoints = buildTourWaypoints(metrics.linenUnlocked, metrics.hiddenRoomUnlocked);
   const collisionWalls = getCollisionWalls(metrics.linenUnlocked, metrics.hiddenRoomUnlocked);
   const props: PropTriggerState = { ...state.props };
@@ -1178,6 +1520,83 @@ export function setTicketPrice(state: GameState, price: number): GameState {
   };
 }
 
+/** Check whether an expansion venue / wing meets its dual cash + reputation threshold */
+export function canUnlockExpansionVenue(
+  state: GameState,
+  themeId: VenueThemeId,
+): { allowed: boolean; reason?: string; venue?: ExpansionVenueDef } {
+  const venue = EXPANSION_BLUEPRINTS.find((v) => v.themeId === themeId);
+  if (!venue) return { allowed: false, reason: '找不到對應分館藍圖' };
+  const unlocked = state.unlockedVenues ?? ['hospital'];
+  if (unlocked.includes(themeId)) {
+    return { allowed: false, reason: '此折疊場域已解封營運中', venue };
+  }
+  if (state.reputation < venue.requiredReputation) {
+    return {
+      allowed: false,
+      reason: `口碑未達門檻（需 ${venue.requiredReputation}，目前 ${state.reputation}）`,
+      venue,
+    };
+  }
+  if (state.cash < venue.requiredCash) {
+    return {
+      allowed: false,
+      reason: `現金資金不足（尚缺 $${(venue.requiredCash - state.cash).toLocaleString()}）`,
+      venue,
+    };
+  }
+  return { allowed: true, venue };
+}
+
+/** Unseal a spatial-fold portal in the Hub Lobby and activate its expansion wing/hall */
+export function unlockExpansionVenue(
+  state: GameState,
+  themeId: VenueThemeId,
+): { nextState: GameState; ok: boolean; error?: string; venue?: ExpansionVenueDef } {
+  const check = canUnlockExpansionVenue(state, themeId);
+  if (!check.allowed || !check.venue) {
+    return { nextState: state, ok: false, error: check.reason, venue: check.venue };
+  }
+  const venue = check.venue;
+  const nextUnlocked = [...(state.unlockedVenues ?? ['hospital']), themeId];
+  const nextRep = Math.min(100, state.reputation + venue.reputationBonus);
+  let nextSeed = state.rngSeed;
+  const nextExpansionRuns = { ...(state.expansionRuns ?? {}) };
+  if (themeId !== 'hospital' && !nextExpansionRuns[themeId]) {
+    const created = createExpansionVenueRun(themeId, nextSeed, 1);
+    nextExpansionRuns[themeId] = created.run;
+    nextSeed = created.nextSeed;
+  }
+
+  const draft: GameState = {
+    ...state,
+    cash: state.cash - venue.requiredCash,
+    reputation: nextRep,
+    unlockedVenues: nextUnlocked,
+    expansionRuns: nextExpansionRuns,
+    rngSeed: nextSeed,
+  };
+
+  const completedMilestones = [...draft.completedMilestones];
+  let bonus = 0;
+  for (const ms of MILESTONES) {
+    if (!completedMilestones.includes(ms.id) && ms.check(draft)) {
+      completedMilestones.push(ms.id);
+      bonus += ms.rewardCash;
+    }
+  }
+
+  return {
+    nextState: {
+      ...draft,
+      cash: draft.cash + bonus,
+      completedMilestones,
+    },
+    ok: true,
+    venue,
+  };
+}
+
 // === 4-Slot Save / Load System (Slot 1 = Auto, Slots 2-4 = Manual) ===
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -1245,8 +1664,31 @@ export function loadFromSlot(
     if (!parsed || !parsed.state || typeof parsed.state.cash !== 'number') {
       return null;
     }
+    const unlockedVenues: VenueThemeId[] =
+      Array.isArray(parsed.state.unlockedVenues) && parsed.state.unlockedVenues.length > 0
+        ? parsed.state.unlockedVenues
+        : ['hospital'];
+    const activeVenue: VenueThemeId =
+      parsed.state.activeVenue && unlockedVenues.includes(parsed.state.activeVenue)
+        ? parsed.state.activeVenue
+        : 'hospital';
+    let seed = parsed.state.rngSeed ?? 20261129;
+    const expansionRuns: Partial<Record<Exclude<VenueThemeId, 'hospital'>, ExpansionVenueRunState>> = {
+      ...(parsed.state.expansionRuns ?? {}),
+    };
+    for (const v of unlockedVenues) {
+      if (v !== 'hospital' && !expansionRuns[v]) {
+        const created = createExpansionVenueRun(v, seed, 1);
+        expansionRuns[v] = created.run;
+        seed = created.nextSeed;
+      }
+    }
     return {
       ...parsed.state,
+      unlockedVenues,
+      activeVenue,
+      expansionRuns,
+      rngSeed: seed,
       props: {
         ...createInitialPropsState(),
         ...(parsed.state.props ?? {}),

@@ -1,5 +1,6 @@
 import React from 'react';
-import type { GameState, VenueMetrics } from '../game/types';
+import { VENUE_META } from '../game/catalog';
+import type { GameState, VenueMetrics, VenueThemeId } from '../game/types';
 import { IconPause, IconVolumeOff, IconVolumeOn } from './Icons';
 
 interface TopHudProps {
@@ -32,9 +33,17 @@ export function TopHud({
   onToggleMute,
   onPause,
 }: TopHudProps) {
-  const statusInfo = STATUS_META[state.venueStatus];
+  const activeVenue: VenueThemeId = state.activeVenue ?? 'hospital';
+  const venueMeta = VENUE_META[activeVenue];
+  const isHospital = activeVenue === 'hospital';
+  const statusInfo = isHospital
+    ? STATUS_META[state.venueStatus]
+    : { label: '場次運行中', colorClass: 'text-[#34d399]' };
   const balanceInfo = BALANCE_STYLE[metrics.balanceStatus];
-  const activeGuestCount = state.guests.filter((g) => !g.exited).length;
+  const activeGuestCount = isHospital
+    ? state.guests.filter((g) => !g.exited).length
+    : (state.expansionRuns?.[activeVenue]?.guests.filter((g) => !g.exited).length ?? 0);
+  const runningVenueCount = (state.unlockedVenues ?? ['hospital']).length;
 
   return (
     <div className="fixed top-0 left-0 right-0 z-20 pointer-events-none px-4 pt-3">
@@ -45,9 +54,11 @@ export function TopHud({
           style={{ backgroundColor: 'rgba(10, 15, 14, 0.92)' }}
         >
           <div className="flex flex-col">
-            <span className="text-[11px] text-[#7f988f] tracking-wider">第一館</span>
-            <span className="text-sm font-semibold text-[#eef5f2] whitespace-nowrap">
-              廢棄醫院
+            <span className="text-[11px] text-[#7f988f] tracking-wider">
+              {venueMeta.tierLabel} · {venueMeta.doorCode}
+            </span>
+            <span className="text-sm font-semibold text-[#eef5f2] whitespace-nowrap" data-testid="active-venue-name">
+              {venueMeta.shortName}
             </span>
           </div>
 
@@ -59,12 +70,22 @@ export function TopHud({
             </span>
             <span className="text-[#4a635b]" aria-hidden="true">·</span>
             <span className="text-[#a8beb5] font-mono-nums">
-              {state.venueStatus === 'running' || state.venueStatus === 'stopping'
+              {!isHospital
                 ? `場內 ${activeGuestCount} 人`
-                : state.venueStatus === 'intermission'
-                  ? `下團倒數 ${Math.ceil(state.intermissionTimer)} 秒`
-                  : '硬體升級已解鎖'}
+                : state.venueStatus === 'running' || state.venueStatus === 'stopping'
+                  ? `場內 ${activeGuestCount} 人`
+                  : state.venueStatus === 'intermission'
+                    ? `下團倒數 ${Math.ceil(state.intermissionTimer)} 秒`
+                    : '硬體升級已解鎖'}
             </span>
+            {runningVenueCount > 1 && (
+              <>
+                <span className="text-[#4a635b] hidden md:inline" aria-hidden="true">·</span>
+                <span className="text-[#7dd3fc] font-mono-nums hidden md:inline">
+                  同步運行 {runningVenueCount} 館
+                </span>
+              </>
+            )}
             <span className="text-[#4a635b] hidden sm:inline" aria-hidden="true">·</span>
             <span
               className={`hidden sm:inline font-medium ${balanceInfo.textClass}`}

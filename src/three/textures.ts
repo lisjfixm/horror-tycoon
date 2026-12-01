@@ -33,6 +33,16 @@ export interface HospitalTextureSet {
   corridorArrowMap: THREE.CanvasTexture;
   souvenirSignMap: THREE.CanvasTexture;
   vipCharterSignMap: THREE.CanvasTexture;
+  morgueFloorMap: THREE.CanvasTexture;
+  morgueWallMap: THREE.CanvasTexture;
+  morgueWingSignMap: THREE.CanvasTexture;
+  manorFloorMap: THREE.CanvasTexture;
+  manorWallMap: THREE.CanvasTexture;
+  manorCalligraphyMap: THREE.CanvasTexture;
+  manorWingSignMap: THREE.CanvasTexture;
+  labFloorMap: THREE.CanvasTexture;
+  labWallMap: THREE.CanvasTexture;
+  labWingSignMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   fogSpriteMap: THREE.CanvasTexture;
   ecgCanvas: HTMLCanvasElement;
@@ -674,6 +684,216 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
   hzCtx.fillRect(0, 0, 512, 128);
   const hazardStripeMap = configureTexture(new THREE.CanvasTexture(hazCanvas), maxAniso, true, 1, 1);
 
+  // === Expansion Wing Procedural PBR Textures (Morgue / Old Manor / Underground Lab) ===
+  // 1. Morgue Floor: cold frosted steel-slate tiles with central drain grates
+  const mfC = document.createElement('canvas');
+  mfC.width = 512;
+  mfC.height = 512;
+  const mfCtx = mfC.getContext('2d')!;
+  mfCtx.fillStyle = '#1b2730';
+  mfCtx.fillRect(0, 0, 512, 512);
+  for (let ty = 0; ty < 4; ty++) {
+    for (let tx = 0; tx < 4; tx++) {
+      const alt = (tx + ty) % 2 === 0;
+      mfCtx.fillStyle = alt ? '#354957' : '#2d3f4c';
+      mfCtx.fillRect(tx * 128 + 3, ty * 128 + 3, 122, 122);
+      // Frost edge rime
+      mfCtx.strokeStyle = 'rgba(186, 234, 255, 0.22)';
+      mfCtx.lineWidth = 2;
+      mfCtx.strokeRect(tx * 128 + 7, ty * 128 + 7, 114, 114);
+    }
+  }
+  // Stainless drain grate in center
+  mfCtx.fillStyle = '#152028';
+  mfCtx.fillRect(216, 216, 80, 80);
+  mfCtx.strokeStyle = '#7ea3b8';
+  mfCtx.lineWidth = 4;
+  for (let gx = 224; gx <= 288; gx += 12) {
+    mfCtx.beginPath();
+    mfCtx.moveTo(gx, 222);
+    mfCtx.lineTo(gx, 290);
+    mfCtx.stroke();
+  }
+  const morgueFloorMap = configureTexture(new THREE.CanvasTexture(mfC), maxAniso, true, 7, 3.5);
+
+  // 2. Morgue Wall: brushed cold ice-blue steel panels + frost streaks
+  const mwC = document.createElement('canvas');
+  mwC.width = 512;
+  mwC.height = 256;
+  const mwCtx = mwC.getContext('2d')!;
+  mwCtx.fillStyle = '#334857';
+  mwCtx.fillRect(0, 0, 512, 256);
+  mwCtx.fillStyle = '#243542';
+  mwCtx.fillRect(0, 152, 512, 104);
+  mwCtx.strokeStyle = '#192630';
+  mwCtx.lineWidth = 3;
+  for (let x = 0; x <= 512; x += 128) {
+    mwCtx.beginPath();
+    mwCtx.moveTo(x, 0);
+    mwCtx.lineTo(x, 256);
+    mwCtx.stroke();
+  }
+  mwCtx.fillStyle = 'rgba(165, 232, 255, 0.22)';
+  for (let i = 0; i < 42; i++) {
+    const fx = hash2d(i, 71) * 512;
+    const fy = hash2d(i, 72) * 240;
+    mwCtx.fillRect(fx, fy, 4 + hash2d(i, 73) * 18, 22 + hash2d(i, 74) * 34);
+  }
+  const morgueWallMap = configureTexture(new THREE.CanvasTexture(mwC), maxAniso, true, 2, 1);
+  const morgueWingSignMap = createSignTexture(
+    maxAniso,
+    '#0d1d29',
+    '#67e8f9',
+    '04 停屍間 ‧ 高壓翼',
+    'LOW-TEMP MORGUE WING / -8°C',
+    '#bae6fd',
+  );
+
+  // 3. Old Manor Floor: aged dark bluestone flagstones with damp moss mortar
+  const mnrFC = document.createElement('canvas');
+  mnrFC.width = 512;
+  mnrFC.height = 512;
+  const mnrFCtx = mnrFC.getContext('2d')!;
+  mnrFCtx.fillStyle = '#1c1f1d';
+  mnrFCtx.fillRect(0, 0, 512, 512);
+  for (let row = 0; row < 4; row++) {
+    const offset = (row % 2) * 64;
+    for (let col = -1; col < 5; col++) {
+      const h = hash2d(col + 10, row + 20);
+      const base = 54 + Math.floor(h * 20);
+      mnrFCtx.fillStyle = `rgb(${base}, ${base + 4}, ${base + 6})`;
+      mnrFCtx.fillRect(col * 128 + offset + 4, row * 128 + 4, 120, 120);
+      mnrFCtx.strokeStyle = 'rgba(20, 22, 20, 0.55)';
+      mnrFCtx.lineWidth = 2;
+      mnrFCtx.strokeRect(col * 128 + offset + 4, row * 128 + 4, 120, 120);
+    }
+  }
+  const manorFloorMap = configureTexture(new THREE.CanvasTexture(mnrFC), maxAniso, true, 6.5, 5.5);
+
+  // 4. Old Manor Wall: aged warm lime plaster + deep sandalwood wainscoting
+  const mnrWC = document.createElement('canvas');
+  mnrWC.width = 512;
+  mnrWC.height = 256;
+  const mnrWCtx = mnrWC.getContext('2d')!;
+  mnrWCtx.fillStyle = '#8b7a62';
+  mnrWCtx.fillRect(0, 0, 512, 148);
+  mnrWCtx.fillStyle = '#3b2618';
+  mnrWCtx.fillRect(0, 148, 512, 108);
+  mnrWCtx.fillStyle = '#5c3c24';
+  mnrWCtx.fillRect(0, 142, 512, 10);
+  // Subtle plaster water patina
+  for (let i = 0; i < 60; i++) {
+    const px = hash2d(i, 81) * 512;
+    const py = hash2d(i, 82) * 140;
+    mnrWCtx.fillStyle = 'rgba(46, 34, 22, 0.18)';
+    mnrWCtx.fillRect(px, py, 10 + hash2d(i, 83) * 28, 8 + hash2d(i, 84) * 24);
+  }
+  // Vertical timber wainscoting grooves
+  mnrWCtx.strokeStyle = '#24160d';
+  mnrWCtx.lineWidth = 3;
+  for (let x = 0; x <= 512; x += 64) {
+    mnrWCtx.beginPath();
+    mnrWCtx.moveTo(x, 152);
+    mnrWCtx.lineTo(x, 256);
+    mnrWCtx.stroke();
+  }
+  const manorWallMap = configureTexture(new THREE.CanvasTexture(mnrWC), maxAniso, true, 2, 1);
+
+  // 5. Old Manor Hanging Calligraphy Scroll
+  const calC = document.createElement('canvas');
+  calC.width = 256;
+  calC.height = 512;
+  const calCtx = calC.getContext('2d')!;
+  calCtx.fillStyle = '#4e331f';
+  calCtx.fillRect(0, 0, 256, 512);
+  calCtx.fillStyle = '#d8c59e';
+  calCtx.fillRect(26, 44, 204, 424);
+  calCtx.strokeStyle = '#8b6534';
+  calCtx.lineWidth = 4;
+  calCtx.strokeRect(32, 50, 192, 412);
+  calCtx.fillStyle = '#1f1812';
+  calCtx.font = 'bold 58px "Noto Serif TC", "Noto Sans TC", serif';
+  calCtx.textAlign = 'center';
+  calCtx.textBaseline = 'middle';
+  ['深', '院', '舊', '事'].forEach((ch, idx) => {
+    calCtx.fillText(ch, 128, 128 + idx * 82);
+  });
+  // Crimson seal stamp
+  calCtx.fillStyle = '#991b1b';
+  calCtx.fillRect(58, 386, 36, 36);
+  const manorCalligraphyMap = configureTexture(new THREE.CanvasTexture(calC), maxAniso, true, 1, 1);
+
+  const manorWingSignMap = createSignTexture(
+    maxAniso,
+    '#24180e',
+    '#d99b38',
+    '02 古宅深院 ‧ 解謎庭院',
+    'ANCESTRAL MANOR / PUZZLE LOCK WING',
+    '#fbbf24',
+  );
+
+  // 6. Underground Lab Floor: dark industrial steel-concrete with hazard stripe perimeter bands
+  const labFC = document.createElement('canvas');
+  labFC.width = 512;
+  labFC.height = 512;
+  const labFCtx = labFC.getContext('2d')!;
+  labFCtx.fillStyle = '#2b343d';
+  labFCtx.fillRect(0, 0, 512, 512);
+  labFCtx.strokeStyle = '#1d242b';
+  labFCtx.lineWidth = 4;
+  for (let i = 0; i <= 512; i += 128) {
+    labFCtx.beginPath();
+    labFCtx.moveTo(i, 0);
+    labFCtx.lineTo(i, 512);
+    labFCtx.moveTo(0, i);
+    labFCtx.lineTo(512, i);
+    labFCtx.stroke();
+  }
+  // Subtle yellow-black caution strip along one edge of tile pattern
+  labFCtx.fillStyle = '#b58618';
+  labFCtx.fillRect(0, 484, 512, 24);
+  labFCtx.fillStyle = '#14171a';
+  for (let sx = -32; sx < 544; sx += 36) {
+    labFCtx.beginPath();
+    labFCtx.moveTo(sx, 508);
+    labFCtx.lineTo(sx + 18, 508);
+    labFCtx.lineTo(sx + 34, 484);
+    labFCtx.lineTo(sx + 16, 484);
+    labFCtx.closePath();
+    labFCtx.fill();
+  }
+  const labFloorMap = configureTexture(new THREE.CanvasTexture(labFC), maxAniso, true, 6.5, 5.5);
+
+  // 7. Underground Lab Wall: riveted steel-blue industrial bulkhead with warning line
+  const labWC = document.createElement('canvas');
+  labWC.width = 512;
+  labWC.height = 256;
+  const labWCtx = labWC.getContext('2d')!;
+  labWCtx.fillStyle = '#314454';
+  labWCtx.fillRect(0, 0, 512, 256);
+  labWCtx.fillStyle = '#22313e';
+  labWCtx.fillRect(0, 156, 512, 100);
+  labWCtx.fillStyle = '#5ca4d6';
+  labWCtx.fillRect(0, 150, 512, 6);
+  labWCtx.strokeStyle = '#18222c';
+  labWCtx.lineWidth = 3;
+  for (let x = 0; x <= 512; x += 128) {
+    labWCtx.beginPath();
+    labWCtx.moveTo(x, 0);
+    labWCtx.lineTo(x, 256);
+    labWCtx.stroke();
+  }
+  const labWallMap = configureTexture(new THREE.CanvasTexture(labWC), maxAniso, true, 2, 1);
+
+  const labWingSignMap = createSignTexture(
+    maxAniso,
+    '#0e1a26',
+    '#5ca4d6',
+    '03 地下實驗室 ‧ 氣閘區',
+    'UNDERGROUND BIO-LAB / ACTOR WING',
+    '#93c5fd',
+  );
+
   const contactShadowMap = createContactShadowTexture();
   const fogSpriteMap = createFogSpriteTexture();
 
@@ -717,6 +937,16 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
     corridorArrowMap,
     souvenirSignMap,
     vipCharterSignMap,
+    morgueFloorMap,
+    morgueWallMap,
+    morgueWingSignMap,
+    manorFloorMap,
+    manorWallMap,
+    manorCalligraphyMap,
+    manorWingSignMap,
+    labFloorMap,
+    labWallMap,
+    labWingSignMap,
     contactShadowMap,
     fogSpriteMap,
     ecgCanvas,
@@ -755,6 +985,16 @@ export function createHospitalTextures(maxAniso: number): HospitalTextureSet {
       corridorArrowMap.dispose();
       souvenirSignMap.dispose();
       vipCharterSignMap.dispose();
+      morgueFloorMap.dispose();
+      morgueWallMap.dispose();
+      morgueWingSignMap.dispose();
+      manorFloorMap.dispose();
+      manorWallMap.dispose();
+      manorCalligraphyMap.dispose();
+      manorWingSignMap.dispose();
+      labFloorMap.dispose();
+      labWallMap.dispose();
+      labWingSignMap.dispose();
       contactShadowMap.dispose();
       fogSpriteMap.dispose();
       ecgTexture.dispose();

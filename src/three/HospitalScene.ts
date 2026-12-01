@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   CAMERA_PRESETS,
+  getVenueOverviewPreset,
   RETURN_PORTAL_IDLE_HEX,
   THEME_PORTAL_COLORS,
 } from '../game/catalog';
@@ -19,8 +20,11 @@ import type {
   CameraPresetId,
   GameState,
   GuestScreenProjection,
+  VenueThemeId,
 } from '../game/types';
 import {
+  buildApothecaryCabinet,
+  buildApothecaryScale,
   buildArchiveBinderShelf,
   buildArchiveDeskWithRecorder,
   buildArchiveStrobeRig,
@@ -32,7 +36,6 @@ import {
   buildClueStand,
   buildCorridorSpecimenShelf,
   buildCryoCanisterRack,
-  buildDeadCourtyardTree,
   buildFilingCabinet,
   buildFogEmitterUnit,
   buildGuestActor,
@@ -43,11 +46,16 @@ import {
   buildIvStand,
   buildLinenCart,
   buildMechanicalPopupRig,
+  buildMedicalSupplyStack,
+  buildMedicineFridge,
   buildMedicineShelf,
+  buildNurseCallPanel,
   buildOxygenTank,
   buildPaSpeaker,
+  buildPharmacistStool,
   buildPharmacyCounter,
   buildPharmacyLightbox,
+  buildPharmacyTrolley,
   buildReceptionDesk,
   buildSecretWallDoor,
   buildSlipperPair,
@@ -57,6 +65,7 @@ import {
   buildVipCharterSetup,
   buildWaitingBench,
   buildWallChartRack,
+  buildWallMedicineCabinet,
   buildWheelchair,
   buildWheelchairTrackRig,
   createSharedMaterials,
@@ -67,6 +76,7 @@ import {
   type SharedMaterials,
   type TeleportPortalRig,
 } from './props';
+import { buildExpansionWings, type ExpansionWingsRig } from './expansionWings';
 import {
   createHospitalTextures,
   drawEcgMonitorFrame,
@@ -141,22 +151,49 @@ export class HospitalSceneController {
   private returnPortalColorTarget = new THREE.Color(RETURN_PORTAL_IDLE_HEX);
   private linenPopupRig!: THREE.Group;
   private linenBarricade!: THREE.Group;
-  private hiddenRoomBulkhead!: THREE.Mesh;
+  private hiddenSecretDoor!: SecretWallDoorRig;
   private hiddenRoomGroup!: THREE.Group;
-  private hiddenSignMesh!: THREE.Mesh;
-  private souvenirBooth!: THREE.Group;
-  private reelLeft!: THREE.Mesh;
-  private reelRight!: THREE.Mesh;
-  private archiveShadowFigure!: THREE.Group;
-
-  // Dynamic camera-facing perimeter wall cutaway groups (walls + wall-mounted decor per outer side)
-  private cutawayWallGroups: Record<CutawaySide, THREE.Group> = {
+  private hiddenAnnexCutawayWalls: Record<CutawaySide, THREE.Group> = {
     north: new THREE.Group(),
     south: new THREE.Group(),
     east: new THREE.Group(),
     west: new THREE.Group(),
   };
-  private cutawayDecorGroups: Record<CutawaySide, THREE.Group> = {
+  private hiddenSignMesh!: THREE.Mesh;
+  private souvenirBooth!: THREE.Group;
+  private reelLeft!: THREE.Mesh;
+  private reelRight!: THREE.Mesh;
+  private archiveShadowFigure!: THREE.Group;
+  private hubPortalRigs: Partial<
+    Record<
+      VenueThemeId,
+      { sealGroup: THREE.Group; standbyGroup: THREE.Group; openGroup: THREE.Group }
+    >
+  > = {};
+  private hubDoorBackings: Partial<Record<VenueThemeId, THREE.Group>> = {};
+  private hospitalWorldGroup = new THREE.Group();
+  private expansionWingsRig!: ExpansionWingsRig;
+
+  // Dynamic camera-facing perimeter wall cutaway groups (separate Hub vs Hospital so hidden Hospital walls never leak)
+  private hubCutawayWalls: Record<CutawaySide, THREE.Group> = {
+    north: new THREE.Group(),
+    south: new THREE.Group(),
+    east: new THREE.Group(),
+    west: new THREE.Group(),
+  };
+  private hubCutawayDecor: Record<CutawaySide, THREE.Group> = {
+    north: new THREE.Group(),
+    south: new THREE.Group(),
+    east: new THREE.Group(),
+    west: new THREE.Group(),
+  };
+  private hospitalCutawayWalls: Record<CutawaySide, THREE.Group> = {
+    north: new THREE.Group(),
+    south: new THREE.Group(),
+    east: new THREE.Group(),
+    west: new THREE.Group(),
+  };
+  private hospitalCutawayDecor: Record<CutawaySide, THREE.Group> = {
     north: new THREE.Group(),
     south: new THREE.Group(),
     east: new THREE.Group(),
@@ -238,7 +275,7 @@ export class HospitalSceneController {
     this.scene = new THREE.Scene();
     const bgHex = 0x090f0e;
     this.scene.background = new THREE.Color(bgHex);
-    this.scene.fog = new THREE.FogExp2(bgHex, 0.013);
+    this.scene.fog = new THREE.FogExp2(bgHex, 0.0082);
 
     // Mandatory Studio PBR RoomEnvironment (same on all devices)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -246,7 +283,7 @@ export class HospitalSceneController {
     pmrem.dispose();
 
     // Camera
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 160);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 260);
     this.camera.position.set(16, 22, 34);
 
     // OrbitControls
@@ -256,7 +293,7 @@ export class HospitalSceneController {
     this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.minPolarAngle = 0.22;
     this.controls.minDistance = 5.5;
-    this.controls.maxDistance = 52;
+    this.controls.maxDistance = 105;
     this.controls.target.set(-1.0, 0.5, 10.6);
     this.controls.addEventListener('start', () => {
       // Cancel scripted camera transition immediately when user interacts
@@ -267,6 +304,7 @@ export class HospitalSceneController {
     this.textures = createHospitalTextures(maxAniso);
     this.mats = createSharedMaterials(this.textures.contactShadowMap);
 
+    this.scene.add(this.hospitalWorldGroup);
     this.setupLighting();
     this.buildArchitectureAndRooms();
     this.buildUpgradeVisuals();
@@ -335,30 +373,30 @@ export class HospitalSceneController {
     this.hubWarmLight.position.set(-3.2, 3.1, 20.6);
     this.scene.add(this.hubWarmLight);
 
-    // Cold green corridor fluorescent point light
+    // Cold green corridor fluorescent point light (mounted inside Hospital world)
     this.corridorLight = new THREE.PointLight(0x7be8be, 14, 18, 1.6);
     this.corridorLight.position.set(0.5, 3.2, 3.8);
-    this.scene.add(this.corridorLight);
+    this.hospitalWorldGroup.add(this.corridorLight);
 
     // ICU sterile cyan-green point light
     this.icuLight = new THREE.PointLight(0x63d9c8, 10, 12, 1.7);
     this.icuLight.position.set(5.0, 2.9, -2.0);
-    this.scene.add(this.icuLight);
+    this.hospitalWorldGroup.add(this.icuLight);
 
     // Transition Corridor & Hospital Entry cold-green / warm seam glow
     this.lobbyWarmLight = new THREE.PointLight(0x8de8c6, 13, 16, 1.5);
     this.lobbyWarmLight.position.set(-6.4, 2.7, 13.0);
-    this.scene.add(this.lobbyWarmLight);
+    this.hospitalWorldGroup.add(this.lobbyWarmLight);
 
     // Warm yellow Archive banker's lamp (signature focal warmth at finale)
     this.archiveWarmLight = new THREE.PointLight(0xffb94d, 15, 13, 1.5);
     this.archiveWarmLight.position.set(11.4, 2.2, -2.0);
-    this.scene.add(this.archiveWarmLight);
+    this.hospitalWorldGroup.add(this.archiveWarmLight);
 
     // Archive finale cold-white flash light (off by default, spikes on twist beat)
     this.archiveFlashLight = new THREE.PointLight(0xd9f5ff, 0, 16, 1.4);
     this.archiveFlashLight.position.set(11.0, 3.0, -3.5);
-    this.scene.add(this.archiveFlashLight);
+    this.hospitalWorldGroup.add(this.archiveFlashLight);
   }
 
   private buildArchitectureAndRooms(): void {
@@ -417,10 +455,10 @@ export class HospitalSceneController {
 
     // Concrete foundation slab covering Hospital Wing
     const foundationMat = new THREE.MeshStandardMaterial({ color: 0x1e2624, roughness: 0.92 });
-    const foundation = new THREE.Mesh(new THREE.BoxGeometry(27.2, 0.22, 19.6), foundationMat);
-    foundation.position.set(1.0, -0.11, -0.4);
+    const foundation = new THREE.Mesh(new THREE.BoxGeometry(27.2, 0.22, 15.2), foundationMat);
+    foundation.position.set(1.0, -0.11, 1.0);
     foundation.receiveShadow = true;
-    this.scene.add(foundation);
+    this.hospitalWorldGroup.add(foundation);
 
     // Concrete foundation slab for Spatial-Folding Central Hub Lobby (X: -13.5..6.5, Z: 17..25)
     const hubFoundation = new THREE.Mesh(new THREE.BoxGeometry(21.0, 0.22, 9.0), foundationMat);
@@ -432,13 +470,13 @@ export class HospitalSceneController {
     const corridorFoundation = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.22, 9.4), foundationMat);
     corridorFoundation.position.set(-7.0, -0.11, 12.5);
     corridorFoundation.receiveShadow = true;
-    this.scene.add(corridorFoundation);
+    this.hospitalWorldGroup.add(corridorFoundation);
 
     // Concrete foundation slab for Bent Sightline-Blocking U-Bend Exit Corridor (X: 14.0..18.8, Z: -5.6..2.0)
     const exitCorridorFoundation = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.22, 8.6), foundationMat);
     exitCorridorFoundation.position.set(16.6, -0.11, -1.8);
     exitCorridorFoundation.receiveShadow = true;
-    this.scene.add(exitCorridorFoundation);
+    this.hospitalWorldGroup.add(exitCorridorFoundation);
 
     // === Room Floors (offset slightly on Y >= 0.02 to prevent Z-fighting) ===
     // 0. Central Hub Lobby Floor (X: -13.5..6.5, Z: 17..25)
@@ -449,84 +487,94 @@ export class HospitalSceneController {
     this.scene.add(hubFloor);
 
     // 0b. Bent Hospital Approach Corridor Floors (C-bend around sightline baffle X -10.3..-6.4, Z 12.2..13.8)
-    // Leg 1 South Entry Vestibule (hub slate floor transitioning inward): X -10.3..-7.7, Z 13.8..17.0
     const approachFloorSouth = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.2), hubFloorMat);
     approachFloorSouth.rotation.x = -Math.PI / 2;
     approachFloorSouth.position.set(-9.0, 0.007, 15.4);
     approachFloorSouth.receiveShadow = true;
-    this.scene.add(approachFloorSouth);
+    this.hospitalWorldGroup.add(approachFloorSouth);
 
-    // Leg 2 Eastward Turn (transitions to hospital ceramic tile): X -7.7..-3.8, Z 13.8..16.2
     const approachFloorEastTurn = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 2.4), tileFloorMat);
     approachFloorEastTurn.rotation.x = -Math.PI / 2;
     approachFloorEastTurn.position.set(-5.75, 0.008, 15.0);
     approachFloorEastTurn.receiveShadow = true;
-    this.scene.add(approachFloorEastTurn);
+    this.hospitalWorldGroup.add(approachFloorEastTurn);
 
-    // Leg 3 Mid-Corridor North Run: X -6.4..-3.8, Z 9.8..13.8
     const approachFloorMid = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 4.0), tileFloorMat);
     approachFloorMid.rotation.x = -Math.PI / 2;
     approachFloorMid.position.set(-5.1, 0.008, 11.8);
     approachFloorMid.receiveShadow = true;
-    this.scene.add(approachFloorMid);
+    this.hospitalWorldGroup.add(approachFloorMid);
 
-    // Leg 4 Westward Return & Hospital Entry Vestibule: X -10.3..-6.4, Z 9.8..12.2 + X -10.3..-7.7, Z 8.0..9.8
     const approachFloorWestTurn = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 2.4), tileFloorMat);
     approachFloorWestTurn.rotation.x = -Math.PI / 2;
     approachFloorWestTurn.position.set(-8.35, 0.008, 11.0);
     approachFloorWestTurn.receiveShadow = true;
-    this.scene.add(approachFloorWestTurn);
+    this.hospitalWorldGroup.add(approachFloorWestTurn);
 
     const approachFloorNorth = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.8), tileFloorMat);
     approachFloorNorth.rotation.x = -Math.PI / 2;
     approachFloorNorth.position.set(-9.0, 0.008, 8.9);
     approachFloorNorth.receiveShadow = true;
-    this.scene.add(approachFloorNorth);
+    this.hospitalWorldGroup.add(approachFloorNorth);
 
     // Main tiled zone: Hospital Triage Lobby + Corridor + Ward + ICU + Pharmacy (X: -12..8, Z: -6..8)
     const mainTileFloor = new THREE.Mesh(new THREE.PlaneGeometry(20, 14), tileFloorMat);
     mainTileFloor.rotation.x = -Math.PI / 2;
     mainTileFloor.position.set(-2, 0.005, 1);
     mainTileFloor.receiveShadow = true;
-    this.scene.add(mainTileFloor);
+    this.hospitalWorldGroup.add(mainTileFloor);
 
     // Cement zone: Linen Room + Archive Room (X: 8..14, Z: -6..8)
     const eastCementFloor = new THREE.Mesh(new THREE.PlaneGeometry(6, 14), cementFloorMat);
     eastCementFloor.rotation.x = -Math.PI / 2;
     eastCementFloor.position.set(11, 0.008, 1);
     eastCementFloor.receiveShadow = true;
-    this.scene.add(eastCementFloor);
+    this.hospitalWorldGroup.add(eastCementFloor);
 
-    // Hidden Specimen Room annex floor (X: -12..-6, Z: -10..-6)
+    // Hidden Specimen Room annex shell (slab + floor + cutaway outer walls live inside hiddenRoomGroup so no empty gray box appears while locked!)
+    this.hiddenRoomGroup = new THREE.Group();
+    const hiddenSlab = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.22, 4.4), foundationMat);
+    hiddenSlab.position.set(-9.0, -0.11, -8.0);
+    hiddenSlab.receiveShadow = true;
+    this.hiddenRoomGroup.add(hiddenSlab);
+
     const hiddenFloor = new THREE.Mesh(new THREE.PlaneGeometry(6, 4), cementFloorMat);
     hiddenFloor.rotation.x = -Math.PI / 2;
     hiddenFloor.position.set(-9, 0.008, -8);
     hiddenFloor.receiveShadow = true;
-    this.scene.add(hiddenFloor);
+    this.hiddenRoomGroup.add(hiddenFloor);
+    for (const s of ['north', 'south', 'east', 'west'] as CutawaySide[]) {
+      this.hiddenRoomGroup.add(this.hiddenAnnexCutawayWalls[s]);
+    }
 
-    // Bent U-Bend Exit Corridor floors (X: 14.0..18.8, Z: -5.6..2.0) — seamless full coverage, zero hollow gaps
+    // Bent U-Bend Exit Corridor floors (X: 14.0..18.8, Z: -5.6..2.0)
     const exitFloorNorth = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 3.0), cementFloorMat);
     exitFloorNorth.rotation.x = -Math.PI / 2;
     exitFloorNorth.position.set(16.4, 0.008, -4.1);
     exitFloorNorth.receiveShadow = true;
-    this.scene.add(exitFloorNorth);
+    this.hospitalWorldGroup.add(exitFloorNorth);
 
     const exitFloorSouth = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 4.6), tileFloorMat);
     exitFloorSouth.rotation.x = -Math.PI / 2;
     exitFloorSouth.position.set(16.4, 0.008, -0.3);
     exitFloorSouth.receiveShadow = true;
-    this.scene.add(exitFloorSouth);
+    this.hospitalWorldGroup.add(exitFloorSouth);
 
-    // Mount dynamic camera-facing perimeter cutaway groups (pivoted at y=0 for clean vertical retract/restore)
+    // Mount dynamic camera-facing perimeter cutaway groups (Hub permanently on scene; Hospital inside hospitalWorldGroup)
     const sides: CutawaySide[] = ['north', 'south', 'east', 'west'];
     for (const s of sides) {
-      this.scene.add(this.cutawayWallGroups[s]);
-      this.scene.add(this.cutawayDecorGroups[s]);
+      this.scene.add(this.hubCutawayWalls[s]);
+      this.scene.add(this.hubCutawayDecor[s]);
+      this.hospitalWorldGroup.add(this.hospitalCutawayWalls[s]);
+      this.hospitalWorldGroup.add(this.hospitalCutawayDecor[s]);
     }
     // Start with South perimeter walls hidden (default camera views from South)
-    this.cutawayWallGroups.south.scale.y = 0.001;
-    this.cutawayWallGroups.south.visible = false;
-    this.cutawayDecorGroups.south.visible = false;
+    for (const grp of [this.hubCutawayWalls.south, this.hospitalCutawayWalls.south]) {
+      grp.scale.y = 0.001;
+      grp.visible = false;
+    }
+    this.hubCutawayDecor.south.visible = false;
+    this.hospitalCutawayDecor.south.visible = false;
 
     // Helper for solid cutaway walls (grounded at y = 0) with crisp dark cutaway top-cap
     const wallCapMat = new THREE.MeshStandardMaterial({
@@ -540,10 +588,18 @@ export class HospitalSceneController {
       w: number,
       d: number,
       h = 2.65,
-      mat: THREE.Material = wallMat,
+      style: 'hub' | 'hospital' = 'hospital',
       cutawaySide?: CutawaySide,
     ) => {
-      const parent: THREE.Object3D = cutawaySide ? this.cutawayWallGroups[cutawaySide] : this.scene;
+      const mat = style === 'hub' ? hubWallMat : wallMat;
+      const parent: THREE.Object3D =
+        style === 'hub'
+          ? cutawaySide
+            ? this.hubCutawayWalls[cutawaySide]
+            : this.scene
+          : cutawaySide
+            ? this.hospitalCutawayWalls[cutawaySide]
+            : this.hospitalWorldGroup;
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, h / 2, z);
       m.castShadow = true;
@@ -555,55 +611,95 @@ export class HospitalSceneController {
       parent.add(cap);
     };
 
-    // Build every architectural wall directly from the shared canonical STATIC_WALLS source of truth
-    // so 3D rendering and 2D guest collision geometry are guaranteed 100% identical.
+    // Build every architectural wall from STATIC_WALLS (Hub vs Hospital cleanly segregated).
+    // Skip static hub_door2/3/4_back — replaced below by 4 dynamic hubDoorBackings so ONLY the active venue's door opens!
+    // Route hidden_north/west/east into hiddenAnnexCutawayWalls so locked Specimen Room never renders as an empty bare box behind Pharmacy!
+    const dynamicBackingIds = new Set(['hub_door2_back', 'hub_door3_back', 'hub_door4_back']);
+    const hiddenWallIds = new Set(['hidden_north', 'hidden_west', 'hidden_east']);
     for (const wall of STATIC_WALLS) {
+      if (dynamicBackingIds.has(wall.id)) continue;
+      if (hiddenWallIds.has(wall.id)) {
+        const parent = wall.cutawaySide ? this.hiddenAnnexCutawayWalls[wall.cutawaySide] : this.hiddenRoomGroup;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(wall.w, wall.h, wall.d), wallMat);
+        m.position.set(wall.x, wall.h / 2, wall.z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        parent.add(m);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(wall.w + 0.01, 0.05, wall.d + 0.01), wallCapMat);
+        cap.position.set(wall.x, wall.h + 0.025, wall.z);
+        parent.add(cap);
+        continue;
+      }
       addWall(
         wall.x,
         wall.z,
         wall.w,
         wall.d,
         wall.h,
-        wall.style === 'hub' ? hubWallMat : wallMat,
+        wall.style === 'hub' ? 'hub' : 'hospital',
         wall.cutawaySide,
       );
+    }
+
+    // 4 dynamic solid Hub North Wall door backings + overhead lintels (ONLY the currently active venue's door is open!)
+    const hubDoorCoords: Array<[VenueThemeId, number]> = [
+      ['hospital', -9.0],
+      ['manor', -4.4],
+      ['lab', 0.1],
+      ['morgue', 4.5],
+    ];
+    for (const [themeId, dx] of hubDoorCoords) {
+      // Overhead header lintel above each doorway
+      const header = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.65, WALL_THICK), hubWallMat);
+      header.position.set(dx, 2.875, 17.0);
+      this.scene.add(header);
+      const headerCap = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.05, WALL_THICK + 0.01), wallCapMat);
+      headerCap.position.set(dx, 3.225, 17.0);
+      this.scene.add(headerCap);
+
+      // Solid backing panel behind inactive/locked Hub North Portal Doors
+      const backGrp = new THREE.Group();
+      const backMesh = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.2, 0.16), hubWallMat);
+      backMesh.position.set(dx, 1.6, 16.82);
+      backMesh.receiveShadow = true;
+      backGrp.add(backMesh);
+      const backCap = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.05, 0.17), wallCapMat);
+      backCap.position.set(dx, 3.225, 16.82);
+      backGrp.add(backCap);
+      backGrp.visible = themeId !== 'hospital';
+      this.scene.add(backGrp);
+      this.hubDoorBackings[themeId] = backGrp;
     }
 
     // Hub South Front Entrance lintel overhead (also cuts away with South perimeter wall)
     const hubSouthLintel = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.72, WALL_THICK), hubWallMat);
     hubSouthLintel.position.set(-3.2, 2.84, 25.0);
-    this.cutawayWallGroups.south.add(hubSouthLintel);
+    this.hubCutawayWalls.south.add(hubSouthLintel);
     const hubSouthLintelCap = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.05, WALL_THICK + 0.01), wallCapMat);
     hubSouthLintelCap.position.set(-3.2, 3.225, 25.0);
-    this.cutawayWallGroups.south.add(hubSouthLintelCap);
-
-    // Lintel wall above open Hospital Portal (overhead, above guest head height)
-    const hospHeader = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.65, WALL_THICK), hubWallMat);
-    hospHeader.position.set(-9.0, 2.875, 17.0);
-    this.scene.add(hospHeader);
+    this.hubCutawayWalls.south.add(hubSouthLintelCap);
 
     // ICU glass observation window framed solidly between sill (y=0..0.72) and overhead lintel (y=2.15..2.65)
     const icuGlass = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.43, 0.06), this.mats.clearGlass);
     icuGlass.position.set(5.6, 1.435, 2.0);
     icuGlass.renderOrder = 3;
-    this.scene.add(icuGlass);
+    this.hospitalWorldGroup.add(icuGlass);
 
     const icuLintel = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, WALL_THICK), wallMat);
     icuLintel.position.set(5.6, 2.4, 2.0);
     icuLintel.castShadow = true;
     icuLintel.receiveShadow = true;
-    this.scene.add(icuLintel);
+    this.hospitalWorldGroup.add(icuLintel);
     const icuLintelCap = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.05, WALL_THICK + 0.01), wallCapMat);
     icuLintelCap.position.set(5.6, 2.675, 2.0);
-    this.scene.add(icuLintelCap);
+    this.hospitalWorldGroup.add(icuLintelCap);
 
     // Concealed Secret Wall-Door sealing Archive -> Exit Corridor (X = 14.0, Z = -4.2)
-    // Looks like a solid hospital wall until Archive finale finishes, then retracts into wall pocket!
     this.exitWallDoor = buildSecretWallDoor(wallMat, wallCapMat, this.mats, 2.44);
     this.exitWallDoor.group.position.set(14.0, 0, -4.2);
-    this.scene.add(this.exitWallDoor.group);
+    this.hospitalWorldGroup.add(this.exitWallDoor.group);
 
-    // Baseline dim overhead fluorescent tubes (upgraded significantly when atmo_lighting is purchased!)
+    // Baseline dim overhead fluorescent tubes (Hospital)
     const lampGeo = new THREE.BoxGeometry(1.5, 0.07, 0.14);
     const baseFixtures: Array<[number, number, CutawaySide?]> = [
       [-9.0, 2.18],
@@ -616,7 +712,7 @@ export class HospitalSceneController {
     for (const [fx, fz, side] of baseFixtures) {
       const tube = new THREE.Mesh(lampGeo, this.mats.coldFluorescent);
       tube.position.set(fx, 2.42, fz);
-      (side ? this.cutawayDecorGroups[side] : this.scene).add(tube);
+      (side ? this.hospitalCutawayDecor[side] : this.hospitalWorldGroup).add(tube);
     }
 
     // Rusty corridor handrails mounted along north corridor wall (interior partition Z = 2)
@@ -624,20 +720,20 @@ export class HospitalSceneController {
     const rail1 = new THREE.Mesh(handrailGeo, this.mats.rustMetal);
     rail1.rotation.z = Math.PI / 2;
     rail1.position.set(-1.5, 0.95, 2.16);
-    this.scene.add(rail1);
+    this.hospitalWorldGroup.add(rail1);
     const rail2 = new THREE.Mesh(handrailGeo, this.mats.rustMetal);
     rail2.rotation.z = Math.PI / 2;
     rail2.position.set(4.5, 0.95, 2.16);
-    this.scene.add(rail2);
+    this.hospitalWorldGroup.add(rail2);
 
     // Overhead oxidized pipes along north corridor wall
     const pipeGeo = new THREE.CylinderGeometry(0.04, 0.04, 19.5, 8);
     const pipe = new THREE.Mesh(pipeGeo, this.mats.rustMetal);
     pipe.rotation.z = Math.PI / 2;
     pipe.position.set(-2.0, 2.52, 2.15);
-    this.scene.add(pipe);
+    this.hospitalWorldGroup.add(pipe);
 
-    // === Signage Plaques (Procedural CanvasTextures; outer-wall signs attach to matching cutawayDecorGroups) ===
+    // === Signage Plaques (Hub vs Hospital separated cleanly) ===
     const addSign = (
       tex: THREE.CanvasTexture,
       x: number,
@@ -647,6 +743,7 @@ export class HospitalSceneController {
       h: number,
       rotY = 0,
       cutawaySide?: CutawaySide,
+      scope: 'hub' | 'hospital' = 'hospital',
     ) => {
       const m = new THREE.Mesh(
         new THREE.PlaneGeometry(w, h),
@@ -658,7 +755,15 @@ export class HospitalSceneController {
       );
       m.position.set(x, y, z);
       m.rotation.y = rotY;
-      (cutawaySide ? this.cutawayDecorGroups[cutawaySide] : this.scene).add(m);
+      const target =
+        scope === 'hub'
+          ? cutawaySide
+            ? this.hubCutawayDecor[cutawaySide]
+            : this.scene
+          : cutawaySide
+            ? this.hospitalCutawayDecor[cutawaySide]
+            : this.hospitalWorldGroup;
+      target.add(m);
     };
 
     addSign(this.textures.noticeBoardMap, -9.2, 1.72, 2.13, 1.9, 0.92, 0);
@@ -668,9 +773,7 @@ export class HospitalSceneController {
     addSign(this.textures.pharmacySignMap, -9.0, 1.88, -5.86, 1.7, 0.82, 0, 'north');
     addSign(this.textures.archiveSignMap, 11.0, 1.88, -5.86, 1.7, 0.82, 0, 'north');
 
-    // === 0. v0.4 經營總大廳（空間折疊中轉站）陳設與四扇多主題入口門 ===
-    // Four Spatial-Folding Theme Portals along Hub North Wall (Z = 17.02):
-    // 01 Hospital (open cold green), 02 Manor (boarded warm amber), 03 Lab (sealed steel + blinking red beacon), 04 Morgue (dark icy-blue seal)
+    // === 0. 經營總大廳（空間折疊中轉站）陳設與四扇多主題入口門 ===
     const portalHospital = buildSpatialFoldPortal(this.mats, {
       accentHex: 0x34d399,
       signTexture: this.textures.portalHospitalSignMap,
@@ -680,6 +783,11 @@ export class HospitalSceneController {
     portalHospital.group.position.set(-9.0, 0, 17.02);
     this.scene.add(portalHospital.group);
     this.spatialSeamMats.push(portalHospital.seamMat);
+    this.hubPortalRigs.hospital = {
+      sealGroup: portalHospital.sealGroup,
+      standbyGroup: portalHospital.standbyGroup,
+      openGroup: portalHospital.openGroup,
+    };
 
     const portalManor = buildSpatialFoldPortal(this.mats, {
       accentHex: 0xd99b38,
@@ -690,6 +798,11 @@ export class HospitalSceneController {
     portalManor.group.position.set(-4.4, 0, 17.02);
     this.scene.add(portalManor.group);
     this.spatialSeamMats.push(portalManor.seamMat);
+    this.hubPortalRigs.manor = {
+      sealGroup: portalManor.sealGroup,
+      standbyGroup: portalManor.standbyGroup,
+      openGroup: portalManor.openGroup,
+    };
 
     const portalLab = buildSpatialFoldPortal(this.mats, {
       accentHex: 0x5ca4d6,
@@ -705,6 +818,11 @@ export class HospitalSceneController {
     if (portalLab.beaconMat) {
       this.labBeaconMat = portalLab.beaconMat;
     }
+    this.hubPortalRigs.lab = {
+      sealGroup: portalLab.sealGroup,
+      standbyGroup: portalLab.standbyGroup,
+      openGroup: portalLab.openGroup,
+    };
 
     const portalMorgue = buildSpatialFoldPortal(this.mats, {
       accentHex: 0x7dd3fc,
@@ -715,15 +833,19 @@ export class HospitalSceneController {
     portalMorgue.group.position.set(4.5, 0, 17.02);
     this.scene.add(portalMorgue.group);
     this.spatialSeamMats.push(portalMorgue.seamMat);
+    this.hubPortalRigs.morgue = {
+      sealGroup: portalMorgue.sealGroup,
+      standbyGroup: portalMorgue.standbyGroup,
+      openGroup: portalMorgue.openGroup,
+    };
 
     // Hub Venue Map & Notice Board mounted on East Hub Wall + Faded Spatial-Folding Posters flanking Return Portal
-    addSign(this.textures.hubMapSignMap, 6.34, 1.88, 21.0, 2.7, 1.25, -Math.PI / 2, 'east');
-    addSign(this.textures.fadedPosterMap, 6.34, 1.75, 23.6, 1.45, 0.74, -Math.PI / 2, 'east');
-    addSign(this.textures.fadedPosterMap, -13.34, 1.78, 18.25, 1.55, 0.76, Math.PI / 2, 'west');
-    addSign(this.textures.fadedPosterMap, -11.75, 1.72, 17.14, 1.35, 0.7, 0);
+    addSign(this.textures.hubMapSignMap, 6.34, 1.88, 21.0, 2.7, 1.25, -Math.PI / 2, 'east', 'hub');
+    addSign(this.textures.fadedPosterMap, 6.34, 1.75, 23.6, 1.45, 0.74, -Math.PI / 2, 'east', 'hub');
+    addSign(this.textures.fadedPosterMap, -13.34, 1.78, 18.25, 1.55, 0.76, Math.PI / 2, 'west', 'hub');
+    addSign(this.textures.fadedPosterMap, -11.75, 1.72, 17.14, 1.35, 0.7, 0, undefined, 'hub');
 
     // === Hub Far-Left Shared Spatial-Folding Return Portal (West Wall X = -13.34, Z = 21.0) ===
-    // Single permanent return portal for ALL venues — shifts color to match active venue's Exit Portal BEFORE guests emerge!
     this.hubReturnPortal = buildTeleportPortal(this.mats, {
       colorHex: RETURN_PORTAL_IDLE_HEX,
       signTexture: this.textures.hubReturnPortalSignMap,
@@ -731,7 +853,7 @@ export class HospitalSceneController {
     });
     this.hubReturnPortal.group.position.set(-13.34, 0, 21.0);
     this.hubReturnPortal.group.rotation.y = Math.PI / 2;
-    this.cutawayDecorGroups.west.add(this.hubReturnPortal.group);
+    this.hubCutawayDecor.west.add(this.hubReturnPortal.group);
     this.spatialSeamMats.push(this.hubReturnPortal.seamMat);
 
     // Central Hub Reception Desk (registration ledger + visitor pass hook rack + inkwell + sticky notes + warm lamp)
@@ -802,14 +924,14 @@ export class HospitalSceneController {
       this.scene.add(crate);
     }
 
-    // Wall-mounted electrical breaker box, rusted conduit & sagging catenary cables (attached to outer walls so nothing floats!)
+    // Wall-mounted electrical breaker box, rusted conduit & sagging catenary cables (attached to Hub outer walls)
     const breaker = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 0.48), this.mats.darkSteel);
     breaker.position.set(-13.32, 1.55, 23.3);
-    this.cutawayDecorGroups.west.add(breaker);
+    this.hubCutawayDecor.west.add(breaker);
     const hubConduit = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 7.6, 8), this.mats.rustMetal);
     hubConduit.rotation.x = Math.PI / 2;
     hubConduit.position.set(-13.32, 2.85, 21.0);
-    this.cutawayDecorGroups.west.add(hubConduit);
+    this.hubCutawayDecor.west.add(hubConduit);
 
     const hubCables: Array<[[number, number, number], [number, number, number], number, CutawaySide?]> = [
       [[-13.32, 2.85, 17.5], [-13.32, 2.75, 21.2], 0.36, 'west'],
@@ -820,34 +942,32 @@ export class HospitalSceneController {
       [[-2.3, 2.94, 17.15], [2.4, 2.92, 17.15], 0.26],
     ];
     for (const [s, e, sag, side] of hubCables) {
-      (side ? this.cutawayDecorGroups[side] : this.scene).add(buildCatenaryCable(s, e, sag, this.mats.darkSteel));
+      (side ? this.hubCutawayDecor[side] : this.scene).add(buildCatenaryCable(s, e, sag, this.mats.darkSteel));
     }
 
-    // === 0b. v0.4 拐彎醫院長廊接入段 (Bent Sightline-Blocking Corridor Details) ===
-    // Threshold metal plate & spatial-folding seam archway at both corridor ends (two-end seam feel!)
+    // === 0b. 拐彎醫院長廊接入段 (Bent Sightline-Blocking Corridor Details inside hospitalWorldGroup) ===
+    const hosp = this.hospitalWorldGroup;
     const thresholdGeo = new THREE.BoxGeometry(2.4, 0.03, 0.28);
     const southThresh = new THREE.Mesh(thresholdGeo, this.mats.rustMetal);
     southThresh.position.set(-9.0, 0.02, 16.65);
-    this.scene.add(southThresh);
+    hosp.add(southThresh);
 
     const northThresh = new THREE.Mesh(thresholdGeo, this.mats.rustMetal);
     northThresh.position.set(-9.0, 0.02, 8.15);
-    this.scene.add(northThresh);
+    hosp.add(northThresh);
 
-    // North-end Spatial Seam Arch framing the transition into the Abandoned Hospital World
     const northSeamMat = createSpatialSeamMaterial(0x34d399);
     this.spatialSeamMats.push(northSeamMat);
     const northArchL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.55, 0.24), this.mats.darkSteel);
     northArchL.position.set(-10.12, 1.275, 8.08);
-    this.scene.add(northArchL);
+    hosp.add(northArchL);
     const northArchR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.55, 0.24), this.mats.darkSteel);
     northArchR.position.set(-7.88, 1.275, 8.08);
-    this.scene.add(northArchR);
+    hosp.add(northArchR);
     const northArchTop = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.22, 0.28), this.mats.darkSteel);
     northArchTop.position.set(-9.0, 2.52, 8.08);
-    this.scene.add(northArchTop);
+    hosp.add(northArchTop);
 
-    // Subtly bent spatial-folding ribs flanking the North Hospital Seam Arch
     for (const side of [-1, 1]) {
       const ribCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(-9.0 + side * 1.24, 0.05, 8.22),
@@ -855,7 +975,7 @@ export class HospitalSceneController {
         new THREE.Vector3(-9.0 + side * 1.28, 1.75, 8.24),
         new THREE.Vector3(-9.0 + side * 1.2, 2.52, 8.22),
       ]);
-      this.scene.add(
+      hosp.add(
         new THREE.Mesh(new THREE.TubeGeometry(ribCurve, 12, 0.03, 6, false), this.mats.rustMetal),
       );
     }
@@ -863,147 +983,135 @@ export class HospitalSceneController {
     const nSeamL = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 2.4), northSeamMat);
     nSeamL.position.set(-9.98, 1.22, 8.21);
     nSeamL.renderOrder = 4;
-    this.scene.add(nSeamL);
+    hosp.add(nSeamL);
     const nSeamR = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 2.4), northSeamMat);
     nSeamR.position.set(-8.02, 1.22, 8.21);
     nSeamR.renderOrder = 4;
-    this.scene.add(nSeamR);
+    hosp.add(nSeamR);
     const nSeamTop = new THREE.Mesh(new THREE.PlaneGeometry(2.08, 0.09), northSeamMat);
     nSeamTop.position.set(-9.0, 2.38, 8.21);
     nSeamTop.renderOrder = 4;
-    this.scene.add(nSeamTop);
+    hosp.add(nSeamTop);
 
-    // Rusty handrails & oxidized conduit pipes tracing the bent corridor walls
     const eastBendRail = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 5.8, 8), this.mats.rustMetal);
     eastBendRail.rotation.x = Math.PI / 2;
     eastBendRail.position.set(-3.96, 0.94, 13.0);
-    this.scene.add(eastBendRail);
+    hosp.add(eastBendRail);
 
     const eastBendPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 6.0, 8), this.mats.rustMetal);
     eastBendPipe.rotation.x = Math.PI / 2;
     eastBendPipe.position.set(-3.96, 2.48, 13.0);
-    this.scene.add(eastBendPipe);
+    hosp.add(eastBendPipe);
 
     const baffleSouthRail = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 3.6, 8), this.mats.rustMetal);
     baffleSouthRail.rotation.z = Math.PI / 2;
     baffleSouthRail.position.set(-8.35, 0.94, 13.96);
-    this.scene.add(baffleSouthRail);
+    hosp.add(baffleSouthRail);
 
     const returnNorthRail = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 3.5, 8), this.mats.rustMetal);
     returnNorthRail.rotation.z = Math.PI / 2;
     returnNorthRail.position.set(-5.75, 0.94, 9.96);
-    this.scene.add(returnNorthRail);
+    hosp.add(returnNorthRail);
 
-    // Flickering cold-green fluorescent tubes at key sightline corners
     const fTube1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.14), this.mats.coldFluorescent);
     fTube1.position.set(-8.9, 2.38, 13.96);
-    this.scene.add(fTube1);
+    hosp.add(fTube1);
 
     const fTube2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 1.5), this.mats.coldFluorescent);
     fTube2.position.set(-3.96, 2.38, 13.0);
-    this.scene.add(fTube2);
+    hosp.add(fTube2);
 
     const fTube3 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.14), this.mats.coldFluorescent);
     fTube3.position.set(-5.8, 2.38, 9.96);
-    this.scene.add(fTube3);
+    hosp.add(fTube3);
 
-    // Primary directional corner plaque on the sightline-blocking wall directly facing Hub Portal 1!
     addSign(this.textures.corridorWardSignMap, -8.85, 1.72, 13.94, 1.85, 0.85, 0);
-    // Secondary directional sign on North wall of Return Leg pointing toward the Hospital Seam
     addSign(this.textures.exitSignMap, -5.85, 1.78, 9.94, 1.5, 0.68, 0);
 
-    // Composite specimen shelf + nurse call box anchored flush against outer East bend wall
     const corrShelf = buildCorridorSpecimenShelf(this.mats);
     corrShelf.position.set(-4.16, 0, 12.9);
     corrShelf.rotation.y = -Math.PI / 2;
-    this.scene.add(corrShelf);
+    hosp.add(corrShelf);
 
-    // Abandoned IV stand tucked in the first-bend corner (leaves wide clear turning space!)
     const corrIv = buildIvStand(this.mats);
     corrIv.position.set(-9.82, 0, 14.28);
     corrIv.rotation.z = -0.08;
-    this.scene.add(corrIv);
+    hosp.add(corrIv);
 
-    // Small weathered crate tucked in Northeast bend corner + abandoned wheelchair & bedside cabinet tucked safely out of walking lane
     const bendCrate = new THREE.Mesh(crateGeo, this.mats.agedWood);
     bendCrate.position.set(-4.25, 0.21, 10.22);
     bendCrate.rotation.y = 0.28;
-    this.scene.add(bendCrate);
+    hosp.add(bendCrate);
 
     const corrWheelchair = buildWheelchair(this.mats);
     corrWheelchair.scale.set(0.86, 0.86, 0.86);
     corrWheelchair.position.set(-4.38, 0, 15.58);
     corrWheelchair.rotation.y = -2.35;
-    this.scene.add(corrWheelchair);
+    hosp.add(corrWheelchair);
 
     const corrCabinet = buildBedsideCabinet(this.mats);
     corrCabinet.position.set(-9.82, 0, 10.25);
     corrCabinet.rotation.y = Math.PI / 2;
-    this.scene.add(corrCabinet);
+    hosp.add(corrCabinet);
 
-    // Wall chart clipboards, switches, dropped slippers & sagging cables in the Bent Approach Corridor
     const corrRack1 = buildWallChartRack(this.mats);
     corrRack1.position.set(-7.1, 1.48, 13.94);
-    this.scene.add(corrRack1);
+    hosp.add(corrRack1);
     const corrRack2 = buildWallChartRack(this.mats);
     corrRack2.position.set(-7.3, 1.48, 9.94);
-    this.scene.add(corrRack2);
+    hosp.add(corrRack2);
 
     const corrSlippers = buildSlipperPair(this.mats);
     corrSlippers.position.set(-4.5, 0, 11.7);
-    this.scene.add(corrSlippers);
+    hosp.add(corrSlippers);
 
-    this.scene.add(buildCatenaryCable([-9.9, 2.45, 13.95], [-6.5, 2.42, 13.95], 0.22, this.mats.darkSteel, 0.015));
-    this.scene.add(buildCatenaryCable([-3.95, 2.44, 15.8], [-3.95, 2.4, 10.2], 0.3, this.mats.darkSteel, 0.015));
+    hosp.add(buildCatenaryCable([-9.9, 2.45, 13.95], [-6.5, 2.42, 13.95], 0.22, this.mats.darkSteel, 0.015));
+    hosp.add(buildCatenaryCable([-3.95, 2.44, 15.8], [-3.95, 2.4, 10.2], 0.3, this.mats.darkSteel, 0.015));
 
     // === 1. 醫院門廳 / 接待哨 (Hospital Entry Triage: X -12..-6, Z 2..8) ===
-    // Nurse Station desk tucked flush along West wall with CRT triage monitor, call buttons & abandoned nurse cap
     const desk = buildReceptionDesk(this.mats, true);
     desk.position.set(-11.15, 0, 4.4);
     desk.rotation.y = Math.PI / 2;
-    this.scene.add(desk);
+    hosp.add(desk);
 
     const bench1 = buildWaitingBench(this.mats);
     bench1.position.set(-11.4, 0, 6.85);
     bench1.rotation.y = Math.PI / 2;
     bench1.add(buildBenchClutter(this.mats));
-    this.scene.add(bench1);
+    hosp.add(bench1);
 
     const bench2 = buildWaitingBench(this.mats);
     bench2.position.set(-6.85, 0, 7.15);
     bench2.rotation.y = Math.PI;
-    this.scene.add(bench2);
+    hosp.add(bench2);
 
     const triageSlippers = buildSlipperPair(this.mats);
     triageSlippers.position.set(-7.5, 0, 6.45);
-    this.scene.add(triageSlippers);
+    hosp.add(triageSlippers);
 
     const triageOxy = buildOxygenTank(this.mats);
     triageOxy.position.set(-11.45, 0, 2.95);
-    this.scene.add(triageOxy);
+    hosp.add(triageOxy);
 
-    // Coat rack near reception northwest corner
     const coatPole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.03, 0.04, 1.72, 8),
       this.mats.darkWood,
     );
     coatPole.position.set(-11.35, 0.86, 2.55);
-    this.scene.add(coatPole);
+    hosp.add(coatPole);
     const abandonedCoat = new THREE.Mesh(
       new THREE.ConeGeometry(0.24, 0.72, 10),
       this.mats.hospitalBlanket,
     );
     abandonedCoat.position.set(-11.35, 1.25, 2.55);
-    this.scene.add(abandonedCoat);
+    hosp.add(abandonedCoat);
 
     // === 2. 主走廊 (Main Corridor: X -6..8, Z 2..6) ===
-    // Wheelchair Scare positioned on the active East one-way lane (rolls west toward guests!)
     this.wheelchair = buildWheelchair(this.mats);
     this.wheelchair.position.set(6.7, 0, 5.05);
     this.wheelchair.rotation.y = -Math.PI / 2;
-    this.scene.add(this.wheelchair);
+    hosp.add(this.wheelchair);
 
-    // Sealed West Wing barricade flush against Main Corridor West wall (X = -5.82, Z = 4.4)
     const westBarricade = new THREE.Group();
     const wbPlank1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 2.6), this.mats.agedWood);
     wbPlank1.position.set(-5.82, 0.86, 4.4);
@@ -1020,29 +1128,22 @@ export class HospitalSceneController {
     westSealSign.position.set(-5.74, 1.15, 4.4);
     westSealSign.rotation.y = Math.PI / 2;
     westBarricade.add(westSealSign);
-    this.scene.add(westBarricade);
+    hosp.add(westBarricade);
 
-    // Overturned corridor cart in sealed West Wing (static environmental storytelling)
     const overturnedCart = buildLinenCart(this.mats);
     overturnedCart.position.set(-4.35, 0.34, 5.05);
     overturnedCart.rotation.z = Math.PI / 2.2;
     overturnedCart.rotation.y = 0.4;
-    this.scene.add(overturnedCart);
+    hosp.add(overturnedCart);
 
-    // Corridor wall chart racks & sagging electrical cables along North Corridor Wall
     const mainCorrRack = buildWallChartRack(this.mats);
     mainCorrRack.position.set(-3.55, 1.48, 2.13);
-    this.scene.add(mainCorrRack);
+    hosp.add(mainCorrRack);
     const mainCorrRack2 = buildWallChartRack(this.mats);
     mainCorrRack2.position.set(2.45, 1.48, 2.13);
-    this.scene.add(mainCorrRack2);
-    this.scene.add(buildCatenaryCable([-5.7, 2.48, 2.15], [-0.5, 2.45, 2.15], 0.24, this.mats.darkSteel, 0.015));
-    this.scene.add(buildCatenaryCable([0.5, 2.45, 2.15], [7.6, 2.48, 2.15], 0.28, this.mats.darkSteel, 0.015));
-
-    // Exterior gloomy courtyard leafless tree relocated east of Bent Exit Corridor
-    const courtyardTree = buildDeadCourtyardTree(this.mats);
-    courtyardTree.position.set(21.4, -0.15, 2.2);
-    this.scene.add(courtyardTree);
+    hosp.add(mainCorrRack2);
+    hosp.add(buildCatenaryCable([-5.7, 2.48, 2.15], [-0.5, 2.45, 2.15], 0.24, this.mats.darkSteel, 0.015));
+    hosp.add(buildCatenaryCable([0.5, 2.45, 2.15], [7.6, 2.48, 2.15], 0.28, this.mats.darkSteel, 0.015));
 
     // === 3. 一般病房 (General Ward: X -6..2, Z -6..2) ===
     const bedPositions: [number, number][] = [
@@ -1053,136 +1154,230 @@ export class HospitalSceneController {
     for (const [bx, bz] of bedPositions) {
       const bed = buildHospitalBed(this.mats, true);
       bed.position.set(bx, 0, bz);
-      this.scene.add(bed);
+      hosp.add(bed);
 
       const cab = buildBedsideCabinet(this.mats);
       cab.position.set(bx + 0.78, 0, bz - 0.52);
-      this.scene.add(cab);
+      hosp.add(cab);
+
+      const callBox = buildNurseCallPanel(this.mats);
+      callBox.position.set(bx + 0.72, 1.38, -5.85);
+      this.hospitalCutawayDecor.north.add(callBox);
     }
 
     const wardSlippers = buildSlipperPair(this.mats);
     wardSlippers.position.set(-4.0, 0, -2.85);
-    this.scene.add(wardSlippers);
+    hosp.add(wardSlippers);
     const wardOxy = buildOxygenTank(this.mats);
     wardOxy.position.set(-5.55, 0, -5.35);
-    this.scene.add(wardOxy);
+    hosp.add(wardOxy);
     const wardRack = buildWallChartRack(this.mats);
     wardRack.position.set(-5.86, 1.5, -1.6);
     wardRack.rotation.y = Math.PI / 2;
-    this.scene.add(wardRack);
+    hosp.add(wardRack);
 
     const wardIv = buildIvStand(this.mats);
     wardIv.position.set(-3.2, 0, -2.58);
-    this.scene.add(wardIv);
+    hosp.add(wardIv);
 
     // === 4. 重症 / 隔離房 (ICU Room: X 2..8, Z -6..2) ===
     const icuBed = buildHospitalBed(this.mats, false);
     icuBed.position.set(5.0, 0, -3.6);
-    this.scene.add(icuBed);
+    hosp.add(icuBed);
 
     const { group: monitorGroup } = buildIcuMonitor(this.mats, this.textures.ecgTexture);
     monitorGroup.position.set(6.4, 0, -4.2);
     monitorGroup.rotation.y = -0.5;
-    this.scene.add(monitorGroup);
+    hosp.add(monitorGroup);
 
     const oxy1 = buildOxygenTank(this.mats);
     oxy1.position.set(3.2, 0, -5.2);
-    this.scene.add(oxy1);
+    hosp.add(oxy1);
 
     const oxy2 = buildOxygenTank(this.mats);
     oxy2.position.set(3.6, 0, -5.2);
-    this.scene.add(oxy2);
+    hosp.add(oxy2);
 
     const icuIv = buildIvStand(this.mats);
     icuIv.position.set(3.8, 0, -3.2);
-    this.scene.add(icuIv);
+    hosp.add(icuIv);
 
     const crashCart = buildBedsideCabinet(this.mats);
     crashCart.scale.set(1.4, 1.05, 1.1);
     crashCart.position.set(6.9, 0, -1.6);
-    this.scene.add(crashCart);
+    hosp.add(crashCart);
 
     // === 5. 藥劑室 / 配藥房 (Pharmacy: X -12..-6, Z -6..2) ===
     const shelf1 = buildMedicineShelf(this.mats);
     shelf1.position.set(-11.4, 0, -3.8);
     shelf1.rotation.y = Math.PI / 2;
-    this.scene.add(shelf1);
+    hosp.add(shelf1);
 
     const shelf2 = buildMedicineShelf(this.mats);
     shelf2.position.set(-11.4, 0, -0.8);
     shelf2.rotation.y = Math.PI / 2;
-    this.scene.add(shelf2);
+    hosp.add(shelf2);
 
     const shelf3 = buildMedicineShelf(this.mats);
     shelf3.position.set(-6.6, 0, -4.15);
     shelf3.rotation.y = -Math.PI / 2;
-    this.scene.add(shelf3);
+    hosp.add(shelf3);
 
+    // Top-of-shelf pharmaceutical cartons so racks feel packed floor-to-ceiling
+    const shelfTopBoxes: Array<[number, number, number, number, number, number, number]> = [
+      [-11.4, 2.08, -4.25, 0.36, 0.22, 0.42, 0.08],
+      [-11.4, 2.07, -3.35, 0.34, 0.2, 0.38, -0.12],
+      [-11.4, 2.08, -1.2, 0.38, 0.22, 0.44, 0.05],
+      [-11.4, 2.06, -0.35, 0.32, 0.18, 0.36, -0.1],
+      [-6.6, 2.08, -4.55, 0.36, 0.22, 0.42, -0.06],
+      [-6.6, 2.07, -3.72, 0.34, 0.2, 0.4, 0.11],
+    ];
+    for (const [bx, by, bz, bw, bh, bd, rot] of shelfTopBoxes) {
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(bw, bh, bd),
+        bx < -9 ? this.mats.agedWood : this.mats.mattressWhite,
+      );
+      box.position.set(bx, by, bz);
+      box.rotation.y = rot;
+      box.castShadow = true;
+      hosp.add(box);
+    }
+
+    // Vintage Hospital Vaccine Cold-Storage Refrigerator (SW corner, facing East)
+    const medFridge = buildMedicineFridge(this.mats);
+    medFridge.position.set(-11.35, 0, 1.12);
+    medFridge.rotation.y = Math.PI / 2;
+    hosp.add(medFridge);
+
+    // Rolling IV saline stand tucked beside vaccine fridge (SW interior wall)
+    const pharmIv = buildIvStand(this.mats);
+    pharmIv.position.set(-10.35, 0, 1.48);
+    hosp.add(pharmIv);
+
+    // Tall 12-Drawer Controlled-Narcotics Apothecary Cabinet (NW corner, facing South)
+    const apothCab = buildApothecaryCabinet(this.mats);
+    apothCab.position.set(-11.12, 0, -5.52);
+    hosp.add(apothCab);
+
+    // 2-Tier Stainless Compounding & Dispensing Trolley with Reagent Flasks (SE side, facing North)
+    const pharmTrolley = buildPharmacyTrolley(this.mats);
+    pharmTrolley.position.set(-6.88, 0, 1.35);
+    hosp.add(pharmTrolley);
+
+    // Pharmaceutical crate stacks + red biohazard pedal bin in perimeter niches
+    const supplyGapW = buildMedicalSupplyStack(this.mats, false);
+    supplyGapW.position.set(-11.4, 0, -2.28);
+    supplyGapW.rotation.y = Math.PI / 2;
+    hosp.add(supplyGapW);
+
+    const supplyNE = buildMedicalSupplyStack(this.mats, false);
+    supplyNE.position.set(-6.55, 0, -5.45);
+    supplyNE.rotation.y = -Math.PI / 2;
+    hosp.add(supplyNE);
+
+    const supplySE = buildMedicalSupplyStack(this.mats, true);
+    supplySE.position.set(-6.58, 0, 0.35);
+    supplySE.rotation.y = -Math.PI / 2;
+    hosp.add(supplySE);
+
+    // Wall-mounted glass-front emergency medicine & poison cabinets (respecting cutaway)
+    const wallMedCabN = buildWallMedicineCabinet(this.mats);
+    wallMedCabN.position.set(-7.18, 1.52, -5.76);
+    this.hospitalCutawayDecor.north.add(wallMedCabN);
+
+    const wallMedCabW = buildWallMedicineCabinet(this.mats);
+    wallMedCabW.position.set(-11.76, 1.58, -2.28);
+    wallMedCabW.rotation.y = Math.PI / 2;
+    this.hospitalCutawayDecor.west.add(wallMedCabW);
+
+    // Prescription chart rack mounted on SW interior wall facing North into Pharmacy
+    const pharmChartRack = buildWallChartRack(this.mats);
+    pharmChartRack.position.set(-10.72, 1.45, 1.84);
+    pharmChartRack.rotation.y = Math.PI;
+    hosp.add(pharmChartRack);
+
+    // Main Pharmacy Prescription Counter (with green banker's lamp & 5-vial test-tube rack)
     const pharm = buildPharmacyCounter(this.mats);
     pharm.group.position.set(-9.4, 0, -3.2);
-    this.scene.add(pharm.group);
+    hosp.add(pharm.group);
     this.pharmacyVial = pharm.slidingVial;
     this.pharmacyDrawer = pharm.ajarDrawer;
     this.pharmacyGuideMat = pharm.guideMat;
 
-    // Auto-Door #1 (Pharmacy -> General Ward at X = -6.0, Z = -1.1): unlocks & auto-opens once Pharmacy puzzle solved!
+    const pharmScale = buildApothecaryScale(this.mats);
+    pharmScale.position.set(-9.95, 0.94, -3.15);
+    pharmScale.rotation.y = 0.24;
+    hosp.add(pharmScale);
+
+    // Swivel pharmacist stool tucked behind counter NW corner (clear of hidden-room lane Z=-4.8)
+    const pharmStool = buildPharmacistStool(this.mats);
+    pharmStool.position.set(-10.05, 0, -3.95);
+    hosp.add(pharmStool);
+
+    // Dark ribbed anti-fatigue rubber floor mat anchoring the prescription puzzle station
+    const pharmFloorMat = new THREE.Mesh(
+      new THREE.BoxGeometry(2.15, 0.018, 0.78),
+      new THREE.MeshStandardMaterial({ color: 0x222c29, roughness: 0.92, metalness: 0.05 }),
+    );
+    pharmFloorMat.position.set(-9.35, 0.015, -2.32);
+    pharmFloorMat.receiveShadow = true;
+    hosp.add(pharmFloorMat);
+
+    // Overhead hanging conduit cable across Pharmacy ceiling
+    hosp.add(buildCatenaryCable([-11.82, 2.48, -3.15], [-6.18, 2.48, -3.15], 0.22, this.mats.darkSteel, 0.016));
+
+    // Auto-Door #1 (Pharmacy -> General Ward at X = -6.0, Z = -1.1)
     this.pharmacyAutoDoor = buildAutomaticSlidingDoor(this.mats, 2.04);
     this.pharmacyAutoDoor.group.position.set(-6.0, 0, -1.1);
     this.pharmacyAutoDoor.group.rotation.y = Math.PI / 2;
-    this.scene.add(this.pharmacyAutoDoor.group);
+    hosp.add(this.pharmacyAutoDoor.group);
 
     // === 6. 檔案室通道 & 側房布草房 (Archive Passage X 8.0..10.4 + Linen Room X 10.4..14.0, Z 2..8) ===
-    // Auto-Door #2 (Archive Passage -> Accident Archive at X = 9.15, Z = 2.0):
-    // Stays locked (red LED) until all prior tasks & exploration finish, then unlocks (green LED) and auto-opens/closes!
     this.archiveAutoDoor = buildAutomaticSlidingDoor(
       this.mats,
       1.98,
       this.textures.archiveGateSignMap,
     );
     this.archiveAutoDoor.group.position.set(9.15, 0, 2.0);
-    this.scene.add(this.archiveAutoDoor.group);
+    hosp.add(this.archiveAutoDoor.group);
 
-    // Linen Room props fitted cleanly inside X: 10.4..14.0, Z: 2.0..8.0
     const cart1 = buildLinenCart(this.mats);
     cart1.position.set(11.4, 0, 2.7);
-    this.scene.add(cart1);
+    hosp.add(cart1);
 
     const cart2 = buildLinenCart(this.mats);
     cart2.position.set(13.0, 0, 2.9);
     cart2.rotation.y = 0.18;
-    this.scene.add(cart2);
+    hosp.add(cart2);
 
     const cart3 = buildLinenCart(this.mats);
     cart3.position.set(11.6, 0, 7.0);
     cart3.rotation.y = -0.15;
-    this.scene.add(cart3);
+    hosp.add(cart3);
 
     const cart4 = buildLinenCart(this.mats);
     cart4.position.set(13.2, 0, 6.2);
     cart4.rotation.y = Math.PI / 2;
-    this.scene.add(cart4);
+    hosp.add(cart4);
 
-    // Bunched cloth/blanket piles & wall handrail inside Linen Room + Archive Passage handrail
     const linenPile1 = buildBunchedLinenPile(this.mats);
     linenPile1.position.set(11.0, 0, 7.2);
-    this.scene.add(linenPile1);
+    hosp.add(linenPile1);
     const linenPile2 = buildBunchedLinenPile(this.mats);
     linenPile2.position.set(13.35, 0, 4.1);
     linenPile2.scale.set(0.85, 1.05, 0.85);
-    this.scene.add(linenPile2);
+    hosp.add(linenPile2);
     const linenRail = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 3.2, 8), this.mats.rustMetal);
     linenRail.rotation.z = Math.PI / 2;
     linenRail.position.set(12.2, 0.94, 2.15);
-    this.scene.add(linenRail);
+    hosp.add(linenRail);
 
-    // Mechanical pop-up scare rig concealed behind cart2/cloth stack until triggered
     this.linenPopupRig = buildMechanicalPopupRig(this.mats);
     this.linenPopupRig.position.set(13.15, -1.5, 5.1);
     this.linenPopupRig.rotation.y = -Math.PI / 2;
     this.linenPopupRig.visible = false;
-    this.scene.add(this.linenPopupRig);
+    hosp.add(this.linenPopupRig);
 
-    // Construction barricade shown across Linen Room entrance (X = 10.4, Z = 4.5) until unlocked
     this.linenBarricade = new THREE.Group();
     const jambGeo = new THREE.BoxGeometry(0.14, 2.2, 0.14);
     const jambN = new THREE.Mesh(jambGeo, this.mats.darkSteel);
@@ -1208,60 +1403,67 @@ export class HospitalSceneController {
     lockSignE.position.set(10.5, 1.18, 4.5);
     lockSignE.rotation.y = Math.PI / 2;
     this.linenBarricade.add(lockSignE);
-    this.scene.add(this.linenBarricade);
+    hosp.add(this.linenBarricade);
 
     // === 7. 事故檔案室 (Accident Archive Room: X 8..14, Z -6..2) ===
-    // Two rows of composite filing cabinets (front row shifted east to keep Auto-Door #2 entry wide open!)
     for (let i = 0; i < 4; i++) {
       const cabBack = buildFilingCabinet(this.mats, i === 1 ? 2 : -1);
       cabBack.position.set(9.1 + i * 1.15, 0, -5.35);
-      this.scene.add(cabBack);
+      hosp.add(cabBack);
     }
     for (let i = 0; i < 3; i++) {
       const cabFront = buildFilingCabinet(this.mats, i === 2 ? 1 : -1);
       cabFront.position.set(11.0 + i * 1.1, 0, 1.32);
       cabFront.rotation.y = Math.PI;
-      this.scene.add(cabFront);
+      hosp.add(cabFront);
     }
 
     const archiveBinderShelf = buildArchiveBinderShelf(this.mats);
     archiveBinderShelf.position.set(13.72, 1.35, -0.5);
     archiveBinderShelf.rotation.y = -Math.PI / 2;
-    this.scene.add(archiveBinderShelf);
+    hosp.add(archiveBinderShelf);
 
     const archiveDesk = buildArchiveDeskWithRecorder(this.mats);
     archiveDesk.group.position.set(11.1, 0, -2.0);
-    this.scene.add(archiveDesk.group);
+    hosp.add(archiveDesk.group);
     this.reelLeft = archiveDesk.reelLeft;
     this.reelRight = archiveDesk.reelRight;
 
-    // === 7b. v0.5 檔案室出口折疊長廊 & 醫院出口傳送門 (Bent U-Bend Exit Corridor: X 14..18.8, Z -5.6..2.0) ===
+    // === 7b. 檔案室出口折疊長廊 & 醫院出口傳送門 (Bent U-Bend Exit Corridor: X 14..18.8, Z -5.6..2.0) ===
     const exitRailE = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 6.8, 8), this.mats.rustMetal);
     exitRailE.rotation.x = Math.PI / 2;
     exitRailE.position.set(18.64, 0.94, -1.8);
-    this.cutawayDecorGroups.east.add(exitRailE);
+    this.hospitalCutawayDecor.east.add(exitRailE);
     const exitPipeE = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 7.2, 8), this.mats.rustMetal);
     exitPipeE.rotation.x = Math.PI / 2;
     exitPipeE.position.set(18.64, 2.48, -1.8);
-    this.cutawayDecorGroups.east.add(exitPipeE);
+    this.hospitalCutawayDecor.east.add(exitPipeE);
 
     const exitTube1 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.14), this.mats.coldFluorescent);
     exitTube1.position.set(16.4, 2.38, -5.44);
-    this.cutawayDecorGroups.north.add(exitTube1);
+    this.hospitalCutawayDecor.north.add(exitTube1);
     const exitTube2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 1.5), this.mats.coldFluorescent);
     exitTube2.position.set(18.64, 2.38, -1.2);
-    this.cutawayDecorGroups.east.add(exitTube2);
+    this.hospitalCutawayDecor.east.add(exitTube2);
 
     addSign(this.textures.exitCorridorSignMap, 16.4, 1.75, -5.45, 1.65, 0.72, 0, 'north');
     const exitRack = buildWallChartRack(this.mats);
     exitRack.position.set(18.64, 1.48, -3.4);
     exitRack.rotation.y = -Math.PI / 2;
-    this.cutawayDecorGroups.east.add(exitRack);
-    this.cutawayDecorGroups.east.add(
+    this.hospitalCutawayDecor.east.add(exitRack);
+    this.hospitalCutawayDecor.east.add(
       buildCatenaryCable([18.62, 2.44, -5.2], [18.62, 2.4, 1.5], 0.34, this.mats.darkSteel, 0.015),
     );
 
-    // Hospital Exit Portal mounted on South face of sightline baffle (X = 15.25, Z = -2.42, facing South toward viewer!)
+    const exitSpecimenShelf = buildCorridorSpecimenShelf(this.mats);
+    exitSpecimenShelf.position.set(18.24, 0, 0.72);
+    exitSpecimenShelf.rotation.y = -Math.PI / 2;
+    this.hospitalCutawayDecor.east.add(exitSpecimenShelf);
+
+    const exitThresh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.03, 0.26), this.mats.rustMetal);
+    exitThresh.position.set(15.25, 0.02, -1.75);
+    hosp.add(exitThresh);
+
     this.exitPortal = buildTeleportPortal(this.mats, {
       colorHex: THEME_PORTAL_COLORS.hospital.hex,
       signTexture: this.textures.exitPortalSignMap,
@@ -1269,10 +1471,9 @@ export class HospitalSceneController {
     });
     this.exitPortal.group.position.set(15.25, 0, -2.42);
     this.exitPortal.group.rotation.y = 0;
-    this.scene.add(this.exitPortal.group);
+    hosp.add(this.exitPortal.group);
     this.spatialSeamMats.push(this.exitPortal.seamMat);
 
-    // Finale shadowy figure behind rear filing cabinets (only appears during finale flash beat!)
     this.archiveShadowFigure = new THREE.Group();
     const shadowMat = new THREE.MeshStandardMaterial({ color: 0x050807, roughness: 0.95 });
     const shBody = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 1.35, 10), shadowMat);
@@ -1283,14 +1484,15 @@ export class HospitalSceneController {
     this.archiveShadowFigure.add(shHead);
     this.archiveShadowFigure.position.set(13.1, 0, -5.2);
     this.archiveShadowFigure.visible = false;
-    this.scene.add(this.archiveShadowFigure);
+    hosp.add(this.archiveShadowFigure);
 
     // === 8. Special Hidden Specimen Room (North-West Annex: X -12..-6, Z -10..-6) ===
-    this.hiddenRoomBulkhead = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.5, 0.26), wallMat);
-    this.hiddenRoomBulkhead.position.set(-9.0, 1.25, -6.0);
-    this.scene.add(this.hiddenRoomBulkhead);
+    this.hiddenSecretDoor = buildSecretWallDoor(wallMat, wallCapMat, this.mats, 2.04);
+    this.hiddenSecretDoor.group.position.set(-9.0, 0, -6.0);
+    this.hiddenSecretDoor.group.rotation.y = Math.PI / 2;
+    hosp.add(this.hiddenSecretDoor.group);
 
-    this.hiddenRoomGroup = new THREE.Group();
+    // Populate this.hiddenRoomGroup (slab, floor & outer walls already attached above!)
     const specTable = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.85, 0.8), this.mats.darkSteel);
     specTable.position.set(-9.0, 0.425, -8.8);
     this.hiddenRoomGroup.add(specTable);
@@ -1305,7 +1507,6 @@ export class HospitalSceneController {
       jar.position.set(-9.85 + j * 0.56, 1.04, -8.8);
       this.hiddenRoomGroup.add(jar);
     }
-    // Missing patient wall plaque, side specimen shelf & tangled overhead cables
     this.hiddenSignMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1.75, 0.76),
       new THREE.MeshStandardMaterial({ map: this.textures.hiddenSignMap, roughness: 0.6 }),
@@ -1316,11 +1517,19 @@ export class HospitalSceneController {
     hiddenSideShelf.position.set(-11.45, 0, -8.1);
     hiddenSideShelf.rotation.y = Math.PI / 2;
     this.hiddenRoomGroup.add(hiddenSideShelf);
+    const hiddenSideShelfE = buildCorridorSpecimenShelf(this.mats);
+    hiddenSideShelfE.position.set(-6.55, 0, -8.1);
+    hiddenSideShelfE.rotation.y = -Math.PI / 2;
+    this.hiddenRoomGroup.add(hiddenSideShelfE);
     this.hiddenRoomGroup.add(
       buildCatenaryCable([-11.8, 2.45, -9.6], [-6.2, 2.4, -7.2], 0.42, this.mats.darkSteel, 0.016),
     );
     this.hiddenRoomGroup.visible = false;
-    this.scene.add(this.hiddenRoomGroup);
+    hosp.add(this.hiddenRoomGroup);
+
+    // === 10. On-Demand Spatial-Folded Expansion Wings (Hidden until unlocked & selected!) ===
+    this.expansionWingsRig = buildExpansionWings(this.scene, this.mats, this.textures);
+    this.spatialSeamMats.push(...this.expansionWingsRig.seamMats);
 
     // === 9. Souvenir Booth inside Hub Lobby South-West exit path (appears when biz_souvenir unlocked) ===
     this.souvenirBooth = new THREE.Group();
@@ -1366,9 +1575,9 @@ export class HospitalSceneController {
    * upgrade visibly installs tangible equipment, lighting fixtures, emitters, signage, or props in 3D!
    */
   private buildUpgradeVisuals(): void {
-    const registerUpgrade = (id: string, group: THREE.Group) => {
+    const registerUpgrade = (id: string, group: THREE.Group, inHub = false) => {
       group.visible = false;
-      this.scene.add(group);
+      (inHub ? this.scene : this.hospitalWorldGroup).add(group);
       this.upgradeGroups.set(id, group);
     };
 
@@ -1582,7 +1791,7 @@ export class HospitalSceneController {
 
     // 13. biz_charter: Plush crimson-gold VIP velvet carpet runner & illuminated VIP standee in Hub Lobby
     const gCharter = buildVipCharterSetup(this.mats, this.textures.vipCharterSignMap);
-    registerUpgrade('biz_charter', gCharter);
+    registerUpgrade('biz_charter', gCharter, true);
 
     // 14. special_hidden_tape: Glowing crimson-gold "04號手術室" master tape case & glowing red magnetic reels on Archive desk
     const gTape = new THREE.Group();
@@ -1693,7 +1902,7 @@ export class HospitalSceneController {
     paperInst.instanceMatrix.needsUpdate = true;
     if (paperInst.instanceColor) paperInst.instanceColor.needsUpdate = true;
     paperInst.computeBoundingSphere();
-    this.scene.add(paperInst);
+    this.hospitalWorldGroup.add(paperInst);
 
     // 2. Pharmacy Shelves packed with bottles & vials
     const bottleCount = 150;
@@ -1737,7 +1946,7 @@ export class HospitalSceneController {
     bottleInst.instanceMatrix.needsUpdate = true;
     if (bottleInst.instanceColor) bottleInst.instanceColor.needsUpdate = true;
     bottleInst.computeBoundingSphere();
-    this.scene.add(bottleInst);
+    this.hospitalWorldGroup.add(bottleInst);
 
     // 3. Floor rubble, broken tile chips & abandoned medical cloth strips (strictly inside Hospital, keeping Hub spotless!)
     const debrisCount = 72;
@@ -1765,7 +1974,7 @@ export class HospitalSceneController {
     debrisInst.instanceMatrix.needsUpdate = true;
     if (debrisInst.instanceColor) debrisInst.instanceColor.needsUpdate = true;
     debrisInst.computeBoundingSphere();
-    this.scene.add(debrisInst);
+    this.hospitalWorldGroup.add(debrisInst);
   }
 
   /**
@@ -1793,7 +2002,7 @@ export class HospitalSceneController {
       mesh.position.set(x, y, z);
       mesh.renderOrder = 4;
       mesh.visible = tier === 0;
-      this.scene.add(mesh);
+      (tier === 0 ? this.scene : this.hospitalWorldGroup).add(mesh);
       this.fogSprites.push({
         mesh,
         baseX: x,
@@ -1819,7 +2028,7 @@ export class HospitalSceneController {
       sprite.position.set(x, y, z);
       sprite.renderOrder = 5;
       sprite.visible = false;
-      this.scene.add(sprite);
+      this.hospitalWorldGroup.add(sprite);
       this.fogSprites.push({
         mesh: sprite,
         baseX: x,
@@ -1910,38 +2119,88 @@ export class HospitalSceneController {
     });
   }
 
-  public setCameraPreset(presetId: CameraPresetId): void {
+  public setCameraPreset(presetId: CameraPresetId, activeVenue?: VenueThemeId): void {
     this.currentPreset = presetId;
-    const preset = CAMERA_PRESETS.find((c) => c.id === presetId) ?? CAMERA_PRESETS[0];
+    const venue = activeVenue ?? this.callbacks.getState().activeVenue ?? 'hospital';
+    const preset =
+      presetId === 'overview'
+        ? getVenueOverviewPreset(venue)
+        : CAMERA_PRESETS.find((c) => c.id === presetId) ?? getVenueOverviewPreset(venue);
     this.desiredCamPos.set(...preset.position);
     this.desiredCamTarget.set(...preset.target);
-    this.transitioningCam = true;
+    if (this.isSoftwareGl) {
+      this.camera.position.copy(this.desiredCamPos);
+      this.controls.target.copy(this.desiredCamTarget);
+      this.controls.update();
+      this.transitioningCam = false;
+    } else {
+      this.transitioningCam = true;
+    }
   }
 
   public getCurrentPreset(): CameraPresetId {
     return this.currentPreset;
   }
 
-  public snapToGameplayOverview(): void {
-    this.setCameraPreset('overview');
+  public snapToGameplayOverview(activeVenue?: VenueThemeId): void {
+    this.setCameraPreset('overview', activeVenue);
   }
 
   private syncSceneWithState(state: GameState, dt: number): void {
     const metrics = computeVenueMetrics(state.purchasedUpgrades);
     const purchased = new Set(state.purchasedUpgrades);
+    const activeVenue: VenueThemeId = state.activeVenue ?? 'hospital';
+    const isHospitalActive = activeVenue === 'hospital';
 
-    // 1. Toggle physical room unlocks & EVERY single 3D upgrade hardware group!
+    // 0. True Spatial Folding Visibility: ONLY the active venue materializes behind its Hub North Portal Door!
+    this.hospitalWorldGroup.visible = isHospitalActive;
+    if (this.expansionWingsRig) {
+      for (const theme of ['manor', 'lab', 'morgue'] as const) {
+        this.expansionWingsRig.venues[theme].root.visible = activeVenue === theme;
+      }
+    }
+
+    // 1. Toggle physical room unlocks, Hub Portal states (ONLY active door open!) & upgrade hardware groups
     this.linenBarricade.visible = !metrics.linenUnlocked;
-    this.hiddenRoomBulkhead.visible = !metrics.hiddenRoomUnlocked;
     this.hiddenRoomGroup.visible = metrics.hiddenRoomUnlocked;
     this.hiddenSignMesh.visible = metrics.hiddenRoomUnlocked && !this.cutawayState.north;
     this.souvenirBooth.visible = metrics.souvenirUnlocked;
+
+    const hiddenTargetZ = metrics.hiddenRoomUnlocked ? this.hiddenSecretDoor.maxSlide : 0;
+    this.hiddenSecretDoor.wallLeaf.position.z = THREE.MathUtils.damp(
+      this.hiddenSecretDoor.wallLeaf.position.z,
+      hiddenTargetZ,
+      7,
+      dt,
+    );
+    this.hiddenSecretDoor.statusMat.color.setHex(metrics.hiddenRoomUnlocked ? 0x34d399 : 0xef4444);
+    this.hiddenSecretDoor.statusMat.emissive.setHex(metrics.hiddenRoomUnlocked ? 0x34d399 : 0xef4444);
+
+    // Hub North Wall Portal Doors:
+    // - Active venue door: OPEN (openGroup visible, solid wall backing hidden so corridor connects seamlessly!)
+    // - Unlocked inactive door: STANDBY CLOSED (clean door leaf visible, solid wall backing visible)
+    // - Locked venue door: SEALED BARRICADE (sealGroup visible, solid wall backing visible)
+    const unlockedSet = new Set(state.unlockedVenues ?? ['hospital']);
+    for (const theme of ['hospital', 'manor', 'lab', 'morgue'] as const) {
+      const portalRig = this.hubPortalRigs[theme];
+      const isActive = theme === activeVenue;
+      const isUnlocked = unlockedSet.has(theme);
+      if (portalRig) {
+        portalRig.openGroup.visible = isActive;
+        portalRig.standbyGroup.visible = !isActive && isUnlocked;
+        portalRig.sealGroup.visible = !isActive && !isUnlocked;
+      }
+      const backing = this.hubDoorBackings[theme];
+      if (backing) {
+        backing.visible = !isActive;
+      }
+    }
 
     for (const [upgradeId, group] of this.upgradeGroups.entries()) {
       group.visible = purchased.has(upgradeId);
     }
 
-    // Animate live hardware indicators on installed upgrades
+    // Animate live hardware indicators on installed Hospital upgrades
     if (purchased.has('atmo_audio')) {
       const paPulse = 0.45 + 0.95 * (0.5 + 0.5 * Math.sin(this.elapsed * 3.4));
       for (const m of this.paSpeakerLedMats) {
@@ -1967,17 +2226,46 @@ export class HospitalSceneController {
           : 1.15 + 0.55 * Math.sin(this.elapsed * 5.2);
     }
 
-    // 2. Dynamic lighting response (upgrades, archive tape swell, finale flash & blackout rig)
+    // 2. Dynamic lighting response (isolated cleanly to active venue so lights never cross-bleed!)
     const lightingBoost = purchased.has('atmo_lighting') ? 1.38 : 1.0;
     const surgeBlackout = state.props.powerSurgeTimer > 0;
     const flicker = 0.94 + Math.sin(this.elapsed * 19.0) * 0.04 + Math.sin(this.elapsed * 7.3) * 0.03;
 
-    // Animate Spatial-Folding chromatic dispersion edge seams & Lab Portal red hazard beacon
     for (const mat of this.spatialSeamMats) {
       mat.uniforms.uTime.value = this.elapsed;
     }
     if (this.labBeaconMat) {
       this.labBeaconMat.emissiveIntensity = 0.25 + 1.15 * Math.pow(0.5 + 0.5 * Math.sin(this.elapsed * 4.2), 3);
+    }
+    if (this.expansionWingsRig) {
+      const labPulse = 0.35 + 2.1 * Math.pow(0.5 + 0.5 * Math.sin(this.elapsed * 4.6), 3);
+      for (const bm of this.expansionWingsRig.beaconMats) {
+        bm.emissiveIntensity = labPulse;
+      }
+      const candleFlicker =
+        activeVenue === 'manor'
+          ? 2.4 + Math.sin(this.elapsed * 7.5) * 0.25 + Math.sin(this.elapsed * 15.2) * 0.14
+          : 0;
+      for (const cl of this.expansionWingsRig.candleLights) {
+        cl.intensity = candleFlicker;
+      }
+      for (let i = 0; i < this.expansionWingsRig.candleFlames.length; i++) {
+        const s = 0.88 + 0.22 * Math.sin(this.elapsed * 11.4 + i * 1.7);
+        this.expansionWingsRig.candleFlames[i].scale.set(1, s, 1);
+      }
+      for (const sp of this.expansionWingsRig.steamPlumes) {
+        sp.mesh.position.x = sp.baseX + Math.sin(this.elapsed * sp.speed + sp.phase) * 0.42;
+        sp.mesh.position.z = sp.baseZ + Math.cos(this.elapsed * sp.speed * 0.75 + sp.phase) * 0.36;
+        sp.mesh.rotation.y = this.elapsed * 0.07 + sp.phase;
+      }
+      for (const theme of ['manor', 'lab', 'morgue'] as const) {
+        const ep = this.expansionWingsRig.venues[theme].exitPortal;
+        const pulse = theme === activeVenue ? (state.expansionRuns?.[theme]?.exitPortalPulse ?? 0) : 0;
+        ep.vortexMat.uniforms.uTime.value = this.elapsed;
+        ep.vortexMat.uniforms.uIntensity.value = 0.72 + pulse * 0.65;
+        ep.rimMat.emissiveIntensity = 1.05 + pulse * 0.85;
+        ep.portalLight.intensity = theme === activeVenue ? 6.0 + pulse * 6.5 : 0;
+      }
     }
     if (this.pharmacyGuideMat) {
       const hintBoost = purchased.has('guide_pharmacy_hints') ? 0.55 : 0;
@@ -1986,34 +2274,36 @@ export class HospitalSceneController {
     }
 
     this.hubWarmLight.intensity = 15.5 + Math.sin(this.elapsed * 2.4) * 0.6;
-    this.corridorLight.intensity = surgeBlackout ? 0.5 : 14 * lightingBoost * flicker;
-    this.lobbyWarmLight.intensity = surgeBlackout ? 0.8 : 11.5 * lightingBoost * flicker;
-    this.icuLight.intensity = surgeBlackout
-      ? 0.4
-      : state.props.icuAlarmTimer > 0
-        ? 15 * (0.5 + 0.5 * Math.sin(this.elapsed * 22))
-        : 10 * lightingBoost;
+    this.corridorLight.intensity = !isHospitalActive ? 0 : surgeBlackout ? 0.5 : 14 * lightingBoost * flicker;
+    this.lobbyWarmLight.intensity = !isHospitalActive ? 0 : surgeBlackout ? 0.8 : 11.5 * lightingBoost * flicker;
+    this.icuLight.intensity = !isHospitalActive
+      ? 0
+      : surgeBlackout
+        ? 0.4
+        : state.props.icuAlarmTimer > 0
+          ? 15 * (0.5 + 0.5 * Math.sin(this.elapsed * 22))
+          : 10 * lightingBoost;
     this.icuLight.color.setHex(state.props.icuAlarmTimer > 0 ? 0xff5a5a : 0x63d9c8);
 
-    // Archive warm lamp dims & swells with tape recording mood
     const tapeMood = state.props.archiveTapePlaying
       ? 0.65 + Math.sin(this.elapsed * 3.5) * 0.35
       : 1.0;
-    this.archiveWarmLight.intensity = surgeBlackout ? 1.2 : 15 * tapeMood * (purchased.has('atmo_lighting') ? 1.2 : 1.0);
+    this.archiveWarmLight.intensity = !isHospitalActive
+      ? 0
+      : surgeBlackout
+        ? 1.2
+        : 15 * tapeMood * (purchased.has('atmo_lighting') ? 1.2 : 1.0);
 
-    // Archive finale flash + shadowy figure
-    const flashActive = state.props.archiveFlashTimer > 0;
+    const flashActive = isHospitalActive && state.props.archiveFlashTimer > 0;
     this.archiveFlashLight.intensity = flashActive
       ? 36 * Math.abs(Math.sin(this.elapsed * 28))
       : 0;
     this.archiveShadowFigure.visible = flashActive;
 
     // 3. Mechanical prop animations, Automatic Sliding Doors & Concealed Exit Wall-Door
-    // Wheelchair slides smoothly from X=6.7 toward X=4.2 along East active Main Corridor
     const targetWheelX = 6.7 - state.props.wheelchairPos * 2.5;
     this.wheelchair.position.x = THREE.MathUtils.damp(this.wheelchair.position.x, targetWheelX, 7, dt);
 
-    // Auto-Door #1 (Pharmacy -> General Ward): red locked -> emerald unlocked & twin leaves slide open
     const pharmSlide = state.props.pharmacyDoorOpen * this.pharmacyAutoDoor.maxSlide;
     this.pharmacyAutoDoor.leftLeaf.position.x = THREE.MathUtils.damp(
       this.pharmacyAutoDoor.leftLeaf.position.x,
@@ -2031,7 +2321,6 @@ export class HospitalSceneController {
     this.pharmacyAutoDoor.statusMat.color.setHex(pharmLedHex);
     this.pharmacyAutoDoor.statusMat.emissive.setHex(pharmLedHex);
 
-    // Auto-Door #2 (Archive Passage -> Accident Archive): closed & red locked until explored -> emerald & auto-slides!
     const archSlide = state.props.archiveDoorOpen * this.archiveAutoDoor.maxSlide;
     this.archiveAutoDoor.leftLeaf.position.x = THREE.MathUtils.damp(
       this.archiveAutoDoor.leftLeaf.position.x,
@@ -2049,8 +2338,6 @@ export class HospitalSceneController {
     this.archiveAutoDoor.statusMat.color.setHex(archLedHex);
     this.archiveAutoDoor.statusMat.emissive.setHex(archLedHex);
 
-    // Concealed Secret Wall-Door (Archive -> Exit Corridor at X = 14.0, Z = -4.2):
-    // Sealed flush like solid hospital wall until Archive finale finishes, then retracts smoothly South into wall pocket!
     const exitWallSlide = state.props.archiveExitWallOpen * this.exitWallDoor.maxSlide;
     this.exitWallDoor.wallLeaf.position.z = THREE.MathUtils.damp(
       this.exitWallDoor.wallLeaf.position.z,
@@ -2067,15 +2354,22 @@ export class HospitalSceneController {
     const exitIntensity = 0.72 + state.props.exitPortalPulse * 0.65;
     this.exitPortal.vortexMat.uniforms.uIntensity.value = exitIntensity;
     this.exitPortal.rimMat.emissiveIntensity = 1.05 + state.props.exitPortalPulse * 0.85;
-    this.exitPortal.portalLight.intensity = 6.0 + state.props.exitPortalPulse * 6.5;
+    this.exitPortal.portalLight.intensity = isHospitalActive ? 6.0 + state.props.exitPortalPulse * 6.5 : 0;
 
-    const targetPortalHex = state.props.returnPortalTheme
-      ? THEME_PORTAL_COLORS[state.props.returnPortalTheme].hex
-      : RETURN_PORTAL_IDLE_HEX;
+    const activeExpRun = isHospitalActive ? null : state.expansionRuns?.[activeVenue] ?? null;
+    const retTheme: VenueThemeId | null = isHospitalActive
+      ? state.props.returnPortalTheme
+      : activeExpRun && activeExpRun.returnPortalCharge > 0.01
+        ? activeVenue
+        : null;
+    const retCharge = isHospitalActive
+      ? state.props.returnPortalCharge
+      : activeExpRun?.returnPortalCharge ?? 0;
+
+    const targetPortalHex = retTheme ? THEME_PORTAL_COLORS[retTheme].hex : RETURN_PORTAL_IDLE_HEX;
     this.returnPortalColorTarget.setHex(targetPortalHex);
     this.returnPortalColorCur.lerp(this.returnPortalColorTarget, 1 - Math.exp(-5.5 * dt));
 
-    const retCharge = state.props.returnPortalCharge;
     this.hubReturnPortal.vortexMat.uniforms.uTime.value = this.elapsed;
     this.hubReturnPortal.vortexMat.uniforms.uColor.value.copy(this.returnPortalColorCur);
     this.hubReturnPortal.vortexMat.uniforms.uIntensity.value = 0.32 + retCharge * 1.05;
@@ -2086,29 +2380,25 @@ export class HospitalSceneController {
     this.hubReturnPortal.portalLight.color.copy(this.returnPortalColorCur);
     this.hubReturnPortal.portalLight.intensity = 3.2 + retCharge * 9.8;
 
-    // Pharmacy low-intensity sliding vial & slightly ajar drawer
     this.pharmacyVial.position.x = 0.55 - state.props.pharmacyVialSlide * 0.24;
     this.pharmacyDrawer.position.z = 0.16 + state.props.pharmacyCabinetOpen * 0.24;
 
-    // Linen Room mechanical pop-up scare rig (hidden completely until popped)
     const targetPopupY = -1.5 + state.props.linenPopupHeight * 1.52;
     this.linenPopupRig.position.y = THREE.MathUtils.damp(this.linenPopupRig.position.y, targetPopupY, 12, dt);
     this.linenPopupRig.visible = this.linenPopupRig.position.y > -1.35;
 
-    // Archive Tape Recorder spinning reels
     if (state.props.archiveTapePlaying) {
       this.reelLeft.rotation.y -= dt * 4.2;
       this.reelRight.rotation.y -= dt * 4.2;
     }
 
-    // 4. Tiered Ground-Level White Fog System (ONLY visible in hospital once atmo_fog_1 / atmo_fog_2 are purchased!)
+    // 4. Tiered Ground-Level White Fog System
     const fogLevel = metrics.fogLevel;
     const tapeFogBoost = state.props.archiveTapePlaying && fogLevel >= 2 ? 0.14 : 0;
     const surgeFogBoost = state.props.powerSurgeTimer > 0 && fogLevel >= 3 ? 0.16 : 0;
     for (const s of this.fogSprites) {
       const mat = s.mesh.material as THREE.MeshBasicMaterial | THREE.SpriteMaterial;
       if (s.tier === 0) {
-        // Subtle icy mist seeping from Hub Portal 04 Morgue
         s.mesh.visible = true;
         s.mesh.position.x = s.baseX + Math.sin(this.elapsed * s.speed + s.phase) * 0.35;
         s.mesh.position.z = s.baseZ + Math.cos(this.elapsed * s.speed * 0.8 + s.phase) * 0.28;
@@ -2129,7 +2419,6 @@ export class HospitalSceneController {
         : (s.tier === 1 ? (fogLevel >= 2 ? 0.72 : 0.64) : 0.72);
       const targetOpacity = Math.min(0.88, baseOpacity + tapeFogBoost + surgeFogBoost);
       if (mat.opacity < 0.08) {
-        // Immediate burst of visible white mist the moment the player installs the fog upgrade!
         mat.opacity = targetOpacity * 0.82;
       } else {
         mat.opacity = THREE.MathUtils.damp(mat.opacity, targetOpacity, 5.0, dt);
@@ -2148,7 +2437,7 @@ export class HospitalSceneController {
       }
     }
 
-    // 5. Update animated ICU ECG monitor CanvasTexture (~10Hz to keep CPU snappy)
+    // 5. Update animated ICU ECG monitor CanvasTexture (~10Hz)
     this.ecgAccum += dt;
     if (this.ecgAccum >= 0.1) {
       this.ecgAccum = 0;
@@ -2156,9 +2445,12 @@ export class HospitalSceneController {
       this.textures.ecgTexture.needsUpdate = true;
     }
 
-    // 6. Synchronize articulated Guest 3D actors
+    // 6. Synchronize articulated Guest 3D actors for the currently active venue
+    const activeGuests = isHospitalActive
+      ? state.guests
+      : activeExpRun?.guests ?? [];
     const activeIds = new Set<string>();
-    for (const guest of state.guests) {
+    for (const guest of activeGuests) {
       if (guest.exited) continue;
       activeIds.add(guest.id);
 
@@ -2176,7 +2468,6 @@ export class HospitalSceneController {
         this.guestRigs.set(guest.id, rig);
       }
 
-      // Snap immediately on spatial-folding portal teleport so guests never visually fly across walls!
       const prevX = rig.root.position.x;
       const prevZ = rig.root.position.z;
       const jumpDist = Math.hypot(guest.x - prevX, guest.z - prevZ);
@@ -2188,13 +2479,11 @@ export class HospitalSceneController {
         rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, guest.z, 12, dt);
       }
 
-      // Shortest angular interpolation for heading
       let angleDiff = guest.rotationY - rig.root.rotation.y;
       while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
       while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
       rig.root.rotation.y += angleDiff * (1 - Math.exp(-10 * dt));
 
-      // Gait synced to actual distance traveled
       const moved = jumpDist > 3.5 ? 0 : Math.hypot(rig.root.position.x - prevX, rig.root.position.z - prevZ);
       const isMoving = moved > 0.002;
       if (isMoving) {
@@ -2210,7 +2499,6 @@ export class HospitalSceneController {
         rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, 0, 10, dt);
       }
 
-      // Expressive individual reactions (scared tremble/recoil, photo flash)
       if (guest.action === 'scared' || guest.action === 'fleeing') {
         const shiver = Math.sin(this.elapsed * 32) * 0.08;
         rig.bodyGroup.scale.set(1.06, 0.92, 1.06);
@@ -2223,11 +2511,9 @@ export class HospitalSceneController {
         rig.bodyGroup.scale.set(1, 1, 1);
       }
 
-      // Camera flash pulse when guest takes photo
       (rig.cameraFlash.material as THREE.MeshBasicMaterial).opacity = Math.max(0, guest.flashPulse * 0.85);
     }
 
-    // Remove rigs for exited guests
     for (const [id, rig] of this.guestRigs.entries()) {
       if (!activeIds.has(id)) {
         this.scene.remove(rig.root);
@@ -2284,8 +2570,8 @@ export class HospitalSceneController {
       if (moveFwd !== 0 || moveRight !== 0) {
         const dx = (_vec3A.x * moveFwd + _vec3B.x * moveRight) * panSpeed;
         const dz = (_vec3A.z * moveFwd + _vec3B.z * moveRight) * panSpeed;
-        const nextTargetX = THREE.MathUtils.clamp(this.controls.target.x + dx, -14, 14);
-        const nextTargetZ = THREE.MathUtils.clamp(this.controls.target.z + dz, -9, 25);
+        const nextTargetX = THREE.MathUtils.clamp(this.controls.target.x + dx, -46, 54);
+        const nextTargetZ = THREE.MathUtils.clamp(this.controls.target.z + dz, -30, 30);
         const appliedDx = nextTargetX - this.controls.target.x;
         const appliedDz = nextTargetZ - this.controls.target.z;
         this.controls.target.x = nextTargetX;
@@ -2302,10 +2588,14 @@ export class HospitalSceneController {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     const out: GuestScreenProjection[] = [];
+    const activeVenue: VenueThemeId = state.activeVenue ?? 'hospital';
+    const activeGuests =
+      activeVenue === 'hospital'
+        ? state.guests
+        : state.expansionRuns?.[activeVenue]?.guests ?? [];
 
-    for (const g of state.guests) {
+    for (const g of activeGuests) {
       if (g.exited) continue;
-      // Show floating glyph only on expressive/notable states to avoid visual noise
       if (g.action === 'walking' || g.action === 'exited') continue;
 
       const rig = this.guestRigs.get(g.id);
@@ -2314,7 +2604,6 @@ export class HospitalSceneController {
       _vec3A.set(wx, 1.85, wz);
       _vec3A.project(this.camera);
 
-      // Guard NDC depth so markers behind camera never wrap onto screen
       const visible = _vec3A.z >= -1 && _vec3A.z <= 1;
       const sx = (_vec3A.x * 0.5 + 0.5) * w;
       const sy = (-_vec3A.y * 0.5 + 0.5) * h;
@@ -2366,7 +2655,7 @@ export class HospitalSceneController {
 
   /**
    * Dynamically hides the outer perimeter wall layer closest to & facing the player camera
-   * and smoothly restores walls once the player orbits past the cutaway threshold.
+   * across the Hub Lobby, Hospital, and all Spatial-Folded Expansion Venues.
    */
   private updateWallCutaway(mode: AppMode, dt: number): void {
     const targetX = mode === 'title' ? -2.0 : this.controls.target.x;
@@ -2382,12 +2671,29 @@ export class HospitalSceneController {
       const targetScale = this.cutawayState[side] ? 0 : 1;
       const nextScale = THREE.MathUtils.damp(this.cutawayScale[side], targetScale, 12, animDt);
       this.cutawayScale[side] = nextScale;
+      const scaleY = Math.max(0.001, nextScale);
+      const wallVisible = nextScale > 0.03;
+      const decorVisible = nextScale > 0.62;
 
-      const wallGrp = this.cutawayWallGroups[side];
-      wallGrp.scale.y = Math.max(0.001, nextScale);
-      wallGrp.visible = nextScale > 0.03;
+      this.hubCutawayWalls[side].scale.y = scaleY;
+      this.hubCutawayWalls[side].visible = wallVisible;
+      this.hubCutawayDecor[side].visible = decorVisible;
 
-      this.cutawayDecorGroups[side].visible = nextScale > 0.62;
+      this.hospitalCutawayWalls[side].scale.y = scaleY;
+      this.hospitalCutawayWalls[side].visible = wallVisible;
+      this.hospitalCutawayDecor[side].visible = decorVisible;
+
+      this.hiddenAnnexCutawayWalls[side].scale.y = scaleY;
+      this.hiddenAnnexCutawayWalls[side].visible = wallVisible;
+
+      if (this.expansionWingsRig) {
+        for (const theme of ['manor', 'lab', 'morgue'] as const) {
+          const vc = this.expansionWingsRig.venues[theme];
+          vc.cutawayWallGroups[side].scale.y = scaleY;
+          vc.cutawayWallGroups[side].visible = wallVisible;
+          vc.cutawayDecorGroups[side].visible = decorVisible;
+        }
+      }
     }
   }
 
@@ -2447,6 +2753,7 @@ export class HospitalSceneController {
       mat.dispose();
     }
     this.spatialSeamMats = [];
+    this.expansionWingsRig?.dispose();
     this.textures.dispose();
     this.mats.dispose();
     this.renderer.dispose();
