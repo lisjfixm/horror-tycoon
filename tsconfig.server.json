@@ -1,0 +1,11 @@
+{
+  // 選用 Gemini 後端 server.ts 的獨立型別設定。
+  // 安裝 express / @types/express / @google/genai / dotenv 後，可用：
+  //   npx tsc --noEmit -p tsconfig.server.json
+  // 本機客戶端構建（根 tsconfig）不納入 server.ts，故不需要這些後端型別。
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["server.ts"]
+}

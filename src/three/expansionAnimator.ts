@@ -1,0 +1,515 @@
+import * as THREE from 'three';
+import type { GameState, VenueThemeId } from '../game/types';
+import type { ExpansionWingsRig } from './expansionWings';
+import { buildCinemaWing } from './cinemaWing';
+import { buildSubwayWing } from './subwayWing';
+import { buildCruiseWing } from './cruiseWing';
+import { buildObservatoryWing } from './observatoryWing';
+import { SCENARIO_MOOD_META, getActiveCustomScenario } from '../game/v11Systems';
+import { MULTIPLEX_WINGS, getWingForVenue } from '../game/multiplexSystem';
+import { VENUE_META } from '../game/catalog';
+import { disposeSceneRoot, disposeObjectTree } from './disposeUtils';
+
+/** Static staff/incident fallback anchors per venue (never rebuilt per frame). */
+const FALLBACK_ANCHORS: Record<VenueThemeId, [number, number][]> = {
+  hospital: [[3.6, -2.5], [-2.8, -6.4], [6.5, 1.2]],
+  morgue: [[-4.2, -5.0], [4.5, -6.5]],
+  manor: [[-4.5, -4.2], [4.8, -5.8]],
+  lab: [[6.8, -4.5], [-5.2, -6.0]],
+  cinema: [[4.2, -3.6], [4.8, -10.4]],
+  subway: [[1.6, -3.6], [-6.8, -10.2]],
+  cruise: [[2.6, -3.2], [5.2, -9.5]],
+  observatory: [[3.2, -3.2], [5.4, -9.8]],
+};
+
+/**
+ * v6.0 Modular 3D Animator:
+ * - Hosts 5th venue (05 荒廢老戲院) via buildCinemaWing
+ * - Animates expansion wing dynamic prop pulse lights
+ * - Renders real-time Staff AI silhouettes (patrolling / ambushing / striking / repairing)
+ * - Renders smoking spark warning beacons on live 3D venue incidents
+ */
+export class ExpansionAndStaffAnimator {
+  private actorMeshes = new Map<string, THREE.Group>();
+  private incidentMeshes = new Map<string, THREE.Group>();
+  // Reused per-frame id sets (cleared and refilled each update; avoids a new Set + map array per frame)
+  private activeStaffIds = new Set<string>();
+  private activeIncidentIds = new Set<string>();
+  private rootGroup: THREE.Group;
+  private scene: THREE.Scene;
+  private escortGuideMesh: THREE.Group;
+  private wingRunnerMats: THREE.MeshStandardMaterial[] = [];
+  private departureLedMat: THREE.MeshStandardMaterial;
+  private beaconLights: Record<Exclude<VenueThemeId, 'hospital'>, THREE.PointLight>;
+  public readonly cinemaWing: ReturnType<typeof buildCinemaWing>;
+  public readonly subwayWing: ReturnType<typeof buildSubwayWing>;
+  public readonly cruiseWing: ReturnType<typeof buildCruiseWing>;
+  public readonly observatoryWing: ReturnType<typeof buildObservatoryWing>;
+
+  constructor(scene: THREE.Scene, expansionRig: ExpansionWingsRig) {
+    this.scene = scene;
+    this.rootGroup = new THREE.Group();
+    this.rootGroup.name = 'v60_actors_incidents_and_beacons';
+    scene.add(this.rootGroup);
+
+    this.cinemaWing = buildCinemaWing(scene);
+    this.subwayWing = buildSubwayWing(scene);
+    this.cruiseWing = buildCruiseWing(scene);
+    this.observatoryWing = buildObservatoryWing(scene);
+
+    // v13.0 Cinema-Style 3-Wing Multiplex Gates (ONLY 3 main corridor doors off Hub Lobby north wall)
+    for (const wing of MULTIPLEX_WINGS) {
+      const archTop = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 0.38, 0.32),
+        new THREE.MeshStandardMaterial({
+          color: 0x12191c,
+          emissive: wing.accentNum,
+          emissiveIntensity: 0.9,
+          roughness: 0.35,
+        }),
+      );
+      archTop.position.set(wing.doorX, 2.88, 17.05);
+      this.rootGroup.add(archTop);
+
+      const runnerMat = new THREE.MeshStandardMaterial({
+        color: wing.accentNum,
+        emissive: wing.accentNum,
+        emissiveIntensity: 0.55,
+        roughness: 0.4,
+      });
+      this.wingRunnerMats.push(runnerMat);
+
+      const floorStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 6.2), runnerMat);
+      floorStrip.rotation.x = -Math.PI / 2;
+      floorStrip.position.set(wing.doorX, 0.035, 17.6);
+      this.rootGroup.add(floorStrip);
+
+      // v17.0 Glowing 3D Floor Chevron Arrow pointing into Wing Gate
+      const chevron = new THREE.Mesh(
+        new THREE.ConeGeometry(0.34, 0.55, 3),
+        runnerMat,
+      );
+      chevron.rotation.x = -Math.PI / 2;
+      chevron.position.set(wing.doorX, 0.04, 19.6);
+      this.rootGroup.add(chevron);
+
+      // v14.0 3D Branching Corridor Walls & Junction Fork Signboard showing venue names
+      const corrWallMat = new THREE.MeshStandardMaterial({ color: 0x161f1d, roughness: 0.9 });
+      for (const side of [-1.28, 1.28]) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.7, 2.8), corrWallMat);
+        wall.position.set(wing.doorX + side, 1.35, 15.6);
+        this.rootGroup.add(wall);
+      }
+
+      const forkPost = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.08, 2.2, 8),
+        new THREE.MeshStandardMaterial({ color: 0x263238, metalness: 0.6, roughness: 0.4 }),
+      );
+      forkPost.position.set(wing.doorX + 1.05, 1.1, 14.4);
+      this.rootGroup.add(forkPost);
+
+      const signLabel = wing.venues.map((v) => VENUE_META[v].shortName).join(' / ');
+      const signTex = this.createWingSignTexture(wing.code, signLabel, wing.accentHex);
+      const forkSign = new THREE.Mesh(
+        new THREE.BoxGeometry(1.95, 0.56, 0.1),
+        new THREE.MeshStandardMaterial({
+          map: signTex,
+          emissive: wing.accentNum,
+          emissiveIntensity: 0.35,
+          roughness: 0.4,
+        }),
+      );
+      forkSign.position.set(wing.doorX + 1.05, 2.05, 14.4);
+      this.rootGroup.add(forkSign);
+    }
+
+    // v13.0 Physical 3D Staff Escort Guide (visible ONLY after usherEscortLevel >= 1 upgrade)
+    // v16.0 Physical 3D Hub Lobby Electronic Queue & Multiplex Directory Stand (X = -5.6, Z = 21.3)
+    const dirStandBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.3, 1.35, 10),
+      new THREE.MeshStandardMaterial({ color: 0x1a2522, metalness: 0.55, roughness: 0.4 }),
+    );
+    dirStandBase.position.set(-5.6, 0.68, 21.3);
+    this.rootGroup.add(dirStandBase);
+    const dirScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.92, 0.52, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x0b1714, emissive: 0x34d399, emissiveIntensity: 0.75 }),
+    );
+    dirScreen.position.set(-5.6, 1.55, 21.3);
+    this.rootGroup.add(dirScreen);
+
+    const { boardGroup, ledMat } = this.createDepartureBoardMesh();
+    this.departureLedMat = ledMat;
+    this.rootGroup.add(boardGroup);
+
+    this.escortGuideMesh = this.createEscortGuideMesh();
+    this.escortGuideMesh.visible = false;
+    this.rootGroup.add(this.escortGuideMesh);
+
+    const morgueLight = new THREE.PointLight(0x7dd3fc, 0, 14, 1.6);
+    morgueLight.position.set(0, 3.0, -5);
+    expansionRig.venues.morgue.root.add(morgueLight);
+
+    const manorLight = new THREE.PointLight(0xf59e0b, 0, 14, 1.6);
+    manorLight.position.set(0, 3.0, -5);
+    expansionRig.venues.manor.root.add(manorLight);
+
+    const labLight = new THREE.PointLight(0xef4444, 0, 16, 1.5);
+    labLight.position.set(0, 3.1, -5);
+    expansionRig.venues.lab.root.add(labLight);
+
+    const cinemaLight = new THREE.PointLight(0xf43f5e, 0, 18, 1.5);
+    cinemaLight.position.set(-1.5, 3.4, -6);
+    this.cinemaWing.root.add(cinemaLight);
+
+    const subwayLight = new THREE.PointLight(0x0ea5e9, 0, 18, 1.5);
+    subwayLight.position.set(1.2, 3.4, -4.5);
+    this.subwayWing.root.add(subwayLight);
+
+    const cruiseLight = new THREE.PointLight(0x14b8a6, 0, 20, 1.4);
+    cruiseLight.position.set(-1.5, 3.5, -4.0);
+    this.cruiseWing.root.add(cruiseLight);
+
+    const obsLight = new THREE.PointLight(0xa78bfa, 0, 22, 1.4);
+    obsLight.position.set(-1.5, 3.8, -4.0);
+    this.observatoryWing.root.add(obsLight);
+
+    this.beaconLights = {
+      morgue: morgueLight,
+      manor: manorLight,
+      lab: labLight,
+      cinema: cinemaLight,
+      subway: subwayLight,
+      cruise: cruiseLight,
+      observatory: obsLight,
+    };
+  }
+
+  private createActorSilhouette(role: 'actor' | 'technician'): THREE.Group {
+    const group = new THREE.Group();
+    const cloakColor = role === 'actor' ? 0x161b22 : 0x1f3a32;
+    const accentColor = role === 'actor' ? 0xf59e0b : 0x34d399;
+
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.24, 1.15, 10),
+      new THREE.MeshStandardMaterial({ color: cloakColor, roughness: 0.8 }),
+    );
+    body.position.y = 0.65;
+    group.add(body);
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.15, 10, 10),
+      new THREE.MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.7 }),
+    );
+    head.position.y = 1.38;
+    group.add(head);
+
+    const badge = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 8, 8),
+      new THREE.MeshBasicMaterial({ color: accentColor }),
+    );
+    badge.name = 'status_dot';
+    badge.position.set(0, 1.64, 0);
+    group.add(badge);
+
+    return group;
+  }
+
+  private createWingSignTexture(code: string, subtitle: string, hex: string): THREE.CanvasTexture | null {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 144;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#0c1412';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = hex;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+    ctx.fillStyle = hex;
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText(code, 22, 52);
+    ctx.fillStyle = '#eef5f2';
+    ctx.font = '26px sans-serif';
+    ctx.fillText(subtitle, 22, 104);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  private createDepartureBoardMesh(): { boardGroup: THREE.Group; ledMat: THREE.MeshStandardMaterial } {
+    const boardGroup = new THREE.Group();
+    boardGroup.position.set(-3.2, 3.65, 17.88);
+
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(6.8, 1.05, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x0f1916, metalness: 0.65, roughness: 0.35 }),
+    );
+    boardGroup.add(frame);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#07110e';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 34px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('CINEMA MULTIPLEX · 三翼極速分流與聯票總控看板', canvas.width / 2, 62);
+
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillStyle = '#34d399';
+      ctx.fillText('GATE A  醫療禁區通道', 200, 128);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillText('GATE B  古宅劇院通道', 512, 128);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText('GATE C  深淵星界通道', 824, 128);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.55, 0.88),
+      new THREE.MeshBasicMaterial({ map: tex }),
+    );
+    screen.position.z = 0.09;
+    boardGroup.add(screen);
+
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: 0x34d399,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.7,
+    });
+    const ledBar = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.06, 0.06), ledMat);
+    ledBar.position.set(0, -0.52, 0.08);
+    boardGroup.add(ledBar);
+
+    return { boardGroup, ledMat };
+  }
+
+  private createEscortGuideMesh(): THREE.Group {
+    const g = new THREE.Group();
+    const vest = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.19, 0.23, 1.12, 10),
+      new THREE.MeshStandardMaterial({ color: 0x1a2e28, roughness: 0.7 }),
+    );
+    vest.position.y = 0.65;
+    g.add(vest);
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.15, 10, 10),
+      new THREE.MeshStandardMaterial({ color: 0xd9b89c, roughness: 0.65 }),
+    );
+    head.position.y = 1.38;
+    g.add(head);
+    const baton = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.035, 0.48, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24 }),
+    );
+    baton.position.set(0.28, 1.08, -0.18);
+    baton.rotation.x = Math.PI / 4;
+    g.add(baton);
+    const lantern = new THREE.PointLight(0xfbbf24, 3.2, 6, 1.6);
+    lantern.position.set(0.28, 1.25, -0.2);
+    g.add(lantern);
+    return g;
+  }
+
+  private createIncidentMarker(): THREE.Group {
+    const g = new THREE.Group();
+    const smoke = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0x9ca3af, transparent: true, opacity: 0.55 }),
+    );
+    smoke.position.y = 1.25;
+    g.add(smoke);
+    const spark = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.22, 0),
+      new THREE.MeshBasicMaterial({ color: 0xf97316 }),
+    );
+    spark.position.y = 0.9;
+    g.add(spark);
+    return g;
+  }
+
+  public update(state: GameState, elapsed: number): void {
+    const activeVenue = state.activeVenue ?? 'hospital';
+
+    // 0. Toggle 5th (Cinema) & 6th (Subway) Venue visibility & ambient pulses
+    this.cinemaWing.root.visible = activeVenue === 'cinema';
+    if (activeVenue === 'cinema') {
+      this.cinemaWing.screenMat.emissiveIntensity = 0.35 + Math.abs(Math.sin(elapsed * 7.5)) * 0.45;
+      this.cinemaWing.stageSpot.intensity = 10 + Math.sin(elapsed * 3.2) * 4;
+    }
+    this.subwayWing.root.visible = activeVenue === 'subway';
+    if (activeVenue === 'subway') {
+      this.subwayWing.headlightMat.emissiveIntensity = 1.0 + Math.abs(Math.sin(elapsed * 5.0)) * 1.4;
+      this.subwayWing.carInteriorLight.intensity = 9 + Math.sin(elapsed * 14.0) * 3.5;
+      this.subwayWing.signalLight.intensity = 6 + (Math.sin(elapsed * 4.5) > 0 ? 6 : 0);
+    }
+    this.cruiseWing.root.visible = activeVenue === 'cruise';
+    if (activeVenue === 'cruise') {
+      this.cruiseWing.abyssLight.intensity = 10 + Math.sin(elapsed * 2.4) * 4.5;
+      this.cruiseWing.boilerLight.intensity = 8 + Math.abs(Math.sin(elapsed * 6.8)) * 5.0;
+      this.cruiseWing.chandelier.rotation.y = elapsed * 0.45;
+      this.cruiseWing.chandelier.position.y = 3.25 + Math.sin(elapsed * 2.0) * 0.14;
+    }
+    this.observatoryWing.root.visible = activeVenue === 'observatory';
+    if (activeVenue === 'observatory') {
+      this.observatoryWing.orreryGroup.rotation.y = elapsed * 0.65;
+      this.observatoryWing.orreryGroup.rotation.z = Math.sin(elapsed * 0.9) * 0.18;
+      this.observatoryWing.telescopeBarrel.rotation.x = -Math.PI / 4 + Math.sin(elapsed * 0.5) * 0.12;
+      this.observatoryWing.starLight.intensity = 11 + Math.sin(elapsed * 3.1) * 4.5;
+    }
+
+    // 1. Animate expansion wing dynamic prop pulse lights (+ v11.0 Custom Scenario Mood Tint)
+    const activeScenario = getActiveCustomScenario(state);
+    const moodHex = activeScenario ? SCENARIO_MOOD_META[activeScenario.colorMood].hex : null;
+    (['morgue', 'manor', 'lab', 'cinema', 'subway', 'cruise', 'observatory'] as const).forEach((theme) => {
+      const run = state.expansionRuns?.[theme];
+      const light = this.beaconLights[theme];
+      if (!run || !run.props) {
+        light.intensity = 0;
+        return;
+      }
+      if (moodHex !== null) {
+        light.color.setHex(moodHex);
+      }
+      const p = run.props;
+      if (theme === 'morgue') {
+        const strobe = p.secondaryPulse > 0.1 ? (Math.sin(elapsed * 28) > 0 ? 1 : 0.2) : 0.6;
+        light.intensity = (p.primaryPulse * 2.4 + p.finalePulse * 1.8) * strobe;
+      } else if (theme === 'manor') {
+        const flicker = 0.75 + Math.sin(elapsed * 11) * 0.25;
+        light.intensity = (p.primaryPulse * 2.0 + p.secondaryPulse * 1.6 + p.finalePulse * 2.2) * flicker;
+      } else if (theme === 'cinema') {
+        const pulse = 0.6 + Math.abs(Math.sin(elapsed * 6)) * 0.6;
+        light.intensity = (p.primaryPulse * 2.6 + p.finalePulse * 2.4) * pulse;
+      } else if (theme === 'subway') {
+        const pulse = 0.5 + Math.abs(Math.sin(elapsed * 12)) * 0.8;
+        light.intensity = (p.primaryPulse * 2.8 + p.secondaryPulse * 2.2 + p.finalePulse * 2.5) * pulse;
+      } else if (theme === 'cruise') {
+        const wave = 0.6 + Math.abs(Math.sin(elapsed * 5.5)) * 0.9;
+        light.intensity = (p.primaryPulse * 3.0 + p.secondaryPulse * 2.4 + p.finalePulse * 2.8) * wave;
+      } else if (theme === 'observatory') {
+        const cosmic = 0.65 + Math.abs(Math.sin(elapsed * 7.2)) * 0.95;
+        light.intensity = (p.primaryPulse * 3.2 + p.secondaryPulse * 2.5 + p.finalePulse * 3.0) * cosmic;
+      } else {
+        const siren = Math.abs(Math.sin(elapsed * 9));
+        light.intensity = (p.primaryPulse * 2.8 + p.secondaryPulse * 2.4 + p.finalePulse * 2.0) * siren;
+      }
+    });
+
+    // 2. #03 Sync real Staff AI silhouettes & status dot colors
+    const activeStaff = (state.staff ?? []).filter(
+      (s) => !s.resting && s.assignedVenue === activeVenue,
+    );
+    this.activeStaffIds.clear();
+    for (const s of activeStaff) this.activeStaffIds.add(s.id);
+    for (const [id, mesh] of this.actorMeshes.entries()) {
+      if (!this.activeStaffIds.has(id)) {
+        disposeObjectTree(mesh);
+        this.rootGroup.remove(mesh);
+        this.actorMeshes.delete(id);
+      }
+    }
+
+    const anchors = FALLBACK_ANCHORS[activeVenue] ?? FALLBACK_ANCHORS.hospital;
+
+    activeStaff.forEach((member, idx) => {
+      let mesh = this.actorMeshes.get(member.id);
+      if (!mesh) {
+        mesh = this.createActorSilhouette(member.role);
+        this.rootGroup.add(mesh);
+        this.actorMeshes.set(member.id, mesh);
+      }
+      const [fx, fz] = anchors[idx % anchors.length];
+      const tx = member.x ?? fx;
+      const tz = member.z ?? fz;
+      const lungeY = member.aiState === 'striking' ? Math.abs(Math.sin(elapsed * 16)) * 0.22 : 0;
+      mesh.position.set(tx, lungeY, tz);
+
+      const dot = mesh.getObjectByName('status_dot') as THREE.Mesh | undefined;
+      if (dot && dot.material instanceof THREE.MeshBasicMaterial) {
+        const hex =
+          member.aiState === 'striking'
+            ? 0xef4444
+            : member.aiState === 'repairing'
+              ? 0x38bdf8
+              : member.aiState === 'ambushing'
+                ? 0x34d399
+                : 0xf59e0b;
+        dot.material.color.setHex(hex);
+      }
+    });
+
+    // 2.5 v13.0 Sync 3D Escort Staff Guide when usherEscortLevel >= 1 and guests are in corridor approach
+    const activeVenueGuests =
+      activeVenue === 'hospital'
+        ? state.guests.filter((g) => !g.exited)
+        : (state.expansionRuns?.[activeVenue]?.guests.filter((g) => !g.exited) ?? []);
+    const approachGuest = activeVenueGuests.find(
+      (g) => g.waypointIndex >= 2 && g.z >= 10.5 && g.z <= 23.8,
+    );
+    // v14.0 Brighten 3-wing runner strips when Lv.2+ starlight wayfinding is active
+    const runnerBoost = (state.usherEscortLevel ?? 0) >= 2 ? 0.95 + Math.sin(elapsed * 4) * 0.25 : 0.45;
+    for (const mat of this.wingRunnerMats) {
+      mat.emissiveIntensity = runnerBoost;
+    }
+    const vipLevel = state.multiplexVipPassLevel ?? 0;
+    const sprintOn = (state.escortSprintTimer ?? 0) > 0;
+    this.departureLedMat.emissiveIntensity = sprintOn
+      ? 1.5 + Math.sin(elapsed * 10) * 0.4
+      : vipLevel > 0
+        ? 1.0 + Math.sin(elapsed * 3.5) * 0.2
+        : 0.55;
+
+    if ((state.usherEscortLevel ?? 0) >= 1 && approachGuest) {
+      const wing = getWingForVenue(activeVenue);
+      this.escortGuideMesh.visible = true;
+      const sprinting = (state.escortSprintTimer ?? 0) > 0;
+      const targetX = approachGuest.x * 0.65 + wing.doorX * 0.35;
+      const targetZ = Math.max(10.5, approachGuest.z - 1.1);
+      this.escortGuideMesh.position.set(targetX, Math.abs(Math.sin(elapsed * (sprinting ? 15 : 8))) * (sprinting ? 0.09 : 0.05), targetZ);
+      this.escortGuideMesh.rotation.y = Math.PI;
+    } else {
+      this.escortGuideMesh.visible = false;
+    }
+
+    // 3. #05 Sync 3D smoking incident markers in active venue
+    const activeIncidents = (state.activeIncidents ?? []).filter((i) => i.venueTheme === activeVenue);
+    this.activeIncidentIds.clear();
+    for (const i of activeIncidents) this.activeIncidentIds.add(i.id);
+    for (const [id, mesh] of this.incidentMeshes.entries()) {
+      if (!this.activeIncidentIds.has(id)) {
+        disposeObjectTree(mesh);
+        this.rootGroup.remove(mesh);
+        this.incidentMeshes.delete(id);
+      }
+    }
+    for (const inc of activeIncidents) {
+      let m = this.incidentMeshes.get(inc.id);
+      if (!m) {
+        m = this.createIncidentMarker();
+        this.rootGroup.add(m);
+        this.incidentMeshes.set(inc.id, m);
+      }
+      m.position.set(inc.x, Math.sin(elapsed * 6) * 0.12, inc.z);
+      m.rotation.y = elapsed * 2.4;
+    }
+  }
+
+  public dispose(): void {
+    disposeSceneRoot(this.rootGroup, this.scene);
+    disposeSceneRoot(this.cinemaWing.root, this.scene);
+    disposeSceneRoot(this.subwayWing.root, this.scene);
+    disposeSceneRoot(this.cruiseWing.root, this.scene);
+    disposeSceneRoot(this.observatoryWing.root, this.scene);
+    this.actorMeshes.clear();
+    this.incidentMeshes.clear();
+  }
+}

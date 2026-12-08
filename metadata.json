@@ -1,0 +1,8 @@
+{
+  "name": "驚魂館 Tycoon",
+  "description": "3D 鬼屋與密室逃脫經營模擬遊戲：從經營者視角觀察遊客闖關反應、調度設施與升級機關，打造廢棄醫院驚魂體驗。",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
