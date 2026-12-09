@@ -57,7 +57,7 @@ export function buildSubwayWing(scene: THREE.Scene): {
   const safetyMat = new THREE.MeshStandardMaterial({ map: hazardStripeTex('#d9a11e', '#3a2c08', 1, 8), emissive: 0x785509, emissiveIntensity: 0.25, roughness: 0.7 });
   const safetyStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 20.5), safetyMat);
   safetyStrip.rotation.x = -Math.PI / 2;
-  safetyStrip.position.set(1.45, 0.03, -4.0);
+  safetyStrip.position.set(0.95, 0.03, -4.0);
   root.add(safetyStrip);
 
   const pillarMat = matPeelingPaint(0x2a353d);
@@ -114,7 +114,7 @@ export function buildSubwayWing(scene: THREE.Scene): {
     mkBox(0.08, 2.0, 1.4, darkSteel, 2.62, 1.2, dz, root);
   }
   // Bogie wheels
-  for (const wz of [-9.5, -5.0, -0.5, 3.5]) {
+  for (const wz of [-9.5, -5.0, -0.5, 1.7]) {
     for (const wx of [3.2, 4.8]) {
       const wheel = mkCyl(0.28, 0.28, 0.12, 10, voidMat, wx, 0.35, wz, root);
       wheel.rotation.z = Math.PI / 2;
@@ -170,9 +170,9 @@ export function buildSubwayWing(scene: THREE.Scene): {
 
   // 西牆售票機（大堂中段，牆邊）：機身＋微光螢幕＋投幣口
   const vendingScreenMat = new THREE.MeshStandardMaterial({ color: 0x0c1921, emissive: 0x0ea5e9, emissiveIntensity: 0.5, roughness: 0.35 });
-  mkBox(0.7, 1.7, 0.6, darkSteel, -12.7, 0.85, 4.5, root);
-  mkBox(0.06, 0.5, 0.35, vendingScreenMat, -12.34, 1.25, 4.5, root);
-  mkBox(0.06, 0.08, 0.2, rust, -12.34, 0.85, 4.5, root);
+  mkBox(0.7, 1.7, 0.6, darkSteel, -12.6, 0.85, 4.5, root);
+  mkBox(0.06, 0.5, 0.35, vendingScreenMat, -12.22, 1.25, 4.5, root);
+  mkBox(0.06, 0.08, 0.2, rust, -12.22, 0.85, 4.5, root);
 
   // Scattered newspapers / debris（限定站台側，不落入軌道床）
   const paperMat = matPeelingPaint(0xc9b89a);

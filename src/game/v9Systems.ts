@@ -187,6 +187,12 @@ export function createInitialV9State(): V9State {
   };
 }
 
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function migrateV9State(raw: Partial<V9State> | undefined): V9State {
   const validTalents = new Set(V9_TALENTS.map((t) => t.id));
   const validRivals = new Set(V9_GLOBAL_RIVALS.map((r) => r.id));
@@ -213,7 +219,7 @@ export function computeV9TalentBonuses(v9: V9State | undefined): {
   startWithSubwayClues: boolean;
 } {
   const owned = new Set(v9?.ownedTalentIds ?? []);
-  let revPct = (v9?.ascensionCount ?? 0) * 25;
+  let revPct = Math.max(0, finiteNum(v9?.ascensionCount ?? 0, 0)) * 25;
   let startingCashBonus = 0;
   let startingRepBonus = 0;
   let powerCapacityBonusKw = 0;
@@ -221,20 +227,21 @@ export function computeV9TalentBonuses(v9: V9State | undefined): {
 
   for (const t of V9_TALENTS) {
     if (owned.has(t.id)) {
-      revPct += t.revenueBonusPct;
-      startingCashBonus += t.startingCashBonus;
-      startingRepBonus += t.startingRepBonus;
-      powerCapacityBonusKw += t.powerCapacityBonusKw;
-      shardPct += t.shardGainBonusPct;
+      revPct += finiteNum(t.revenueBonusPct, 0);
+      startingCashBonus += finiteNum(t.startingCashBonus, 0);
+      startingRepBonus += finiteNum(t.startingRepBonus, 0);
+      powerCapacityBonusKw += finiteNum(t.powerCapacityBonusKw, 0);
+      shardPct += finiteNum(t.shardGainBonusPct, 0);
     }
   }
 
+  const revenueMultiplier = Number.isFinite(1 + revPct / 100) ? 1 + revPct / 100 : 1;
   return {
-    revenueMultiplier: 1 + revPct / 100,
+    revenueMultiplier,
     startingCashBonus,
     startingRepBonus,
     powerCapacityBonusKw,
-    shardGainMultiplier: 1 + shardPct / 100,
+    shardGainMultiplier: Number.isFinite(1 + shardPct / 100) ? 1 + shardPct / 100 : 1,
     autoAssistOnBoot: owned.has('tal_auto_ai_boot'),
     startWithSubwayClues: owned.has('tal_subway_map'),
   };
@@ -242,12 +249,13 @@ export function computeV9TalentBonuses(v9: V9State | undefined): {
 
 export function computeGlobalEmpireScore(state: GameState): number {
   const v8 = computeV8Totals(state);
-  const venuesScore = (state.unlockedVenues?.length ?? 1) * 1800;
-  const upgradesScore = state.purchasedUpgrades.length * 320 + v8.ownedCount * 450;
-  const earnedScore = Math.round((state.totalEarned ?? 0) * 0.25);
+  const venuesScore = (state.unlockedVenues?.length ?? 0) * 1800;
+  const upgradesScore = (state.purchasedUpgrades?.length ?? 0) * 320 + v8.ownedCount * 450;
+  const earnedScore = Math.round(Math.max(0, finiteNum(state.totalEarned, 0)) * 0.25);
   const prestigeScore =
-    (state.v9?.ascensionCount ?? 0) * 12000 + (state.v9?.totalShardsEarned ?? 0) * 800;
-  return venuesScore + upgradesScore + earnedScore + prestigeScore;
+    Math.max(0, finiteNum(state.v9?.ascensionCount ?? 0, 0)) * 12000 +
+    Math.max(0, finiteNum(state.v9?.totalShardsEarned ?? 0, 0)) * 800;
+  return Math.max(0, venuesScore + upgradesScore + earnedScore + prestigeScore);
 }
 
 export function computeGlobalRank(state: GameState): {
@@ -263,18 +271,21 @@ export function computeGlobalRank(state: GameState): {
 
 export function estimateAscensionShards(state: GameState): number {
   const v8 = computeV8Totals(state);
-  const earnedPart = Math.floor((state.totalEarned ?? 0) / 15000);
-  const venuePart = Math.max(0, (state.unlockedVenues?.length ?? 1) - 1) * 2;
+  const earned = Math.max(0, finiteNum(state.totalEarned, 0));
+  const earnedPart = Math.floor(earned / 15000);
+  const venuePart = Math.max(0, (state.unlockedVenues?.length ?? 0) - 1) * 2;
   const upgradePart = Math.floor(v8.ownedCount / 10);
   const baseShards = earnedPart + venuePart + upgradePart;
   if (baseShards <= 0) return 0;
   const bonuses = computeV9TalentBonuses(state.v9);
-  return Math.max(1, Math.round(baseShards * bonuses.shardGainMultiplier));
+  const mult = Number.isFinite(bonuses.shardGainMultiplier) ? bonuses.shardGainMultiplier : 1;
+  return Math.max(1, Math.round(baseShards * mult));
 }
 
 export function canAscend(state: GameState): { allowed: boolean; reason?: string; shards: number } {
   const shards = estimateAscensionShards(state);
-  const meetsGate = (state.totalEarned ?? 0) >= 30000 || (state.unlockedVenues?.length ?? 1) >= 4;
+  const earned = Math.max(0, finiteNum(state.totalEarned, 0));
+  const meetsGate = earned >= 30000 || (state.unlockedVenues?.length ?? 0) >= 4;
   if (!meetsGate || shards <= 0) {
     return {
       allowed: false,
@@ -292,10 +303,11 @@ export function buyV9Talent(
   const def = V9_TALENTS.find((t) => t.id === talentId);
   if (!def) return { nextState: state, ok: false, error: '找不到該轉生天賦' };
   const v9 = migrateV9State(state.v9);
+  const shards = Math.max(0, finiteNum(v9.prestigeShards, 0));
   if (v9.ownedTalentIds.includes(def.id)) {
     return { nextState: state, ok: false, error: '已永久習得此天賦', talent: def };
   }
-  if (v9.prestigeShards < def.shardCost) {
+  if (shards < def.shardCost) {
     return {
       nextState: state,
       ok: false,
@@ -308,7 +320,7 @@ export function buyV9Talent(
       ...state,
       v9: {
         ...v9,
-        prestigeShards: v9.prestigeShards - def.shardCost,
+        prestigeShards: shards - def.shardCost,
         ownedTalentIds: [...v9.ownedTalentIds, def.id],
       },
     },
@@ -328,25 +340,26 @@ export function claimRivalBounty(
     return { nextState: state, ok: false, error: '已領取此超越獎金' };
   }
   const score = computeGlobalEmpireScore(state);
-  if (score < rival.targetScore) {
+  if (!Number.isFinite(score) || score < rival.targetScore) {
     return {
       nextState: state,
       ok: false,
       error: `帝國評分尚未超越 ${rival.name}（需 ${rival.targetScore.toLocaleString()}）`,
     };
   }
+  const bounty = Math.max(0, finiteNum(rival.bountyCash, 0));
   return {
     nextState: {
       ...state,
-      cash: state.cash + rival.bountyCash,
-      totalEarned: state.totalEarned + rival.bountyCash,
+      cash: finiteNum(state.cash, 0) + bounty,
+      totalEarned: finiteNum(state.totalEarned, 0) + bounty,
       v9: {
         ...v9,
         claimedRivalIds: [...v9.claimedRivalIds, rival.id],
       },
     },
     ok: true,
-    cashGained: rival.bountyCash,
+    cashGained: bounty,
   };
 }
 
@@ -358,14 +371,15 @@ export function applyV9SettlementEffects(
   if (wasForcedStop) return state;
   const bonuses = computeV9TalentBonuses(state.v9);
   if (bonuses.revenueMultiplier <= 1.001) return state;
-  const extraCash = Math.round(report.ticketRevenue * (bonuses.revenueMultiplier - 1));
+  const ticketRevenue = finiteNum(report.ticketRevenue, 0);
+  const extraCash = Math.round(ticketRevenue * (bonuses.revenueMultiplier - 1));
   if (extraCash <= 0) return state;
 
-  report.ticketRevenue += extraCash;
-  report.netProfit += extraCash;
+  report.ticketRevenue = ticketRevenue + extraCash;
+  report.netProfit = finiteNum(report.netProfit, 0) + extraCash;
   return {
     ...state,
-    cash: state.cash + extraCash,
-    totalEarned: state.totalEarned + extraCash,
+    cash: finiteNum(state.cash, 0) + extraCash,
+    totalEarned: finiteNum(state.totalEarned, 0) + extraCash,
   };
 }

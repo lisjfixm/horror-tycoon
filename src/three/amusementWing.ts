@@ -328,8 +328,8 @@ export function buildAmusementWing(scene: THREE.Scene): AmusementWingRig {
   box(2.2, 0.1, 1.2, goldFaded, 0, 1.05, 0, gondola);
   gondola.position.y = 9.2;
   dropTower.add(gondola);
-  // 底座控制台封板
-  box(1.4, 1.0, 1.0, boothWood, 0, 0.5, 0.9, dropTower);
+  // 底座控制台封板（移至塔北側，避開東南側過山車床體）
+  box(1.2, 1.0, 0.7, boothWood, 0, 0.5, -0.9, dropTower);
   beam([0, 12, 0], [0, 10.2, 0], 0.04, darkTunnel, dropTower);
   root.add(dropTower);
 
@@ -623,19 +623,19 @@ export function buildAmusementWing(scene: THREE.Scene): AmusementWingRig {
     beam([balloon.position.x, 2.0, 7.4], [balloon.position.x, 0.4, 7.6], 0.015, brass);
   }
 
-  // 鏽金圍欄分段（繞木馬與碰碰車邊界）
-  for (let i = 0; i < 6; i++) {
-    box(1.6, 0.08, 0.08, goldFaded, -8.0 + i * 1.7, 0.8, 6.4);
+  // 鏽金圍欄分段（收在運河東牆與碰碰車西欄之間的空帶，不跨水道與場地）
+  for (let i = 0; i < 2; i++) {
+    box(1.6, 0.08, 0.08, goldFaded, -5.5 + i * 1.8, 0.8, 6.4);
   }
-  for (let i = 0; i < 5; i++) {
-    box(0.08, 0.9, 0.08, goldFaded, -8.8 + i * 1.7, 0.45, 6.4);
+  for (let i = 0; i < 3; i++) {
+    box(0.08, 0.9, 0.08, goldFaded, -5.9 + i * 1.8, 0.45, 6.4);
   }
 
-  // 三盞舊街燈
+  // 三盞舊街燈（中盞移到木馬西側空地，燈柱不穿入旋轉設施平台）
   const lampMat = new THREE.MeshStandardMaterial({ color: 0xffcb82, emissive: 0xffcb82, emissiveIntensity: 0.6, roughness: 0.4 });
+  const lampPos: [number, number][] = [[-10.0, -4.0], [-5.5, 0.5], [3.0, -4.0]];
   for (let i = 0; i < 3; i++) {
-    const lx = -10.0 + i * 6.5;
-    const lz = -4.0 + (i % 2) * 3.0;
+    const [lx, lz] = lampPos[i];
     cyl(0.06, 0.08, 3.2, 8, rustMetal, lx, 1.6, lz);
     sphere(0.14, 8, lampMat, lx, 3.3, lz);
   }

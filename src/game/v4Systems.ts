@@ -1,5 +1,5 @@
 import type { GameState, SessionReport } from './types';
-import { computeEmpireValuation } from './v3Systems';
+import { computeEmpireValuation, createInitialV3State } from './v3Systems';
 
 export type V4DomainId = 'arch' | 'rig' | 'biz' | 'city';
 
@@ -102,19 +102,22 @@ export function createInitialV4State(): V4State {
   };
 }
 
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function migrateV4State(partial?: Partial<V4State>): V4State {
   const base = createInitialV4State();
   if (!partial) return base;
-  const num = (raw: unknown, fallback: number): number => {
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : fallback;
-  };
   const catalogIds = new Set(V4_FACILITIES.map((f) => f.id));
   const levels: Record<string, number> = {};
   if (partial.levels && typeof partial.levels === 'object') {
     for (const [k, v] of Object.entries(partial.levels)) {
-      if (!catalogIds.has(k)) continue;
-      levels[k] = Math.max(0, Math.round(num(v, 0)));
+      const def = V4_FACILITIES.find((f) => f.id === k);
+      if (!catalogIds.has(k) || !def) continue;
+      levels[k] = Math.max(0, Math.min(def.maxLevel, Math.round(finiteNum(v, 0))));
     }
   }
   const legendBadges = Array.isArray(partial.legendBadges)
@@ -123,7 +126,7 @@ export function migrateV4State(partial?: Partial<V4State>): V4State {
   return {
     levels,
     bondIssued: Boolean(partial.bondIssued),
-    annualPassCount: Math.max(0, Math.round(num(partial.annualPassCount, 0))),
+    annualPassCount: Math.max(0, Math.round(finiteNum(partial.annualPassCount, 0))),
     legendBadges,
   };
 }
@@ -143,18 +146,19 @@ export function upgradeV4Facility(
   const def = V4_FACILITIES.find((f) => f.id === facilityId);
   if (!def) return { nextState: state, ok: false, cost: 0, error: '找不到設施項目' };
   const v4 = state.v4 ?? createInitialV4State();
-  const curLv = v4.levels[facilityId] ?? 0;
+  const curLv = Math.max(0, Math.min(def.maxLevel, Math.round(finiteNum(v4.levels[facilityId], 0))));
   if (curLv >= def.maxLevel) {
     return { nextState: state, ok: false, cost: 0, error: '已達最高等級' };
   }
   const cost = getV4FacilityCost(def, curLv);
-  if (state.cash < cost) {
+  const cash = finiteNum(state.cash, 0);
+  if (cash < cost) {
     return { nextState: state, ok: false, cost, error: `資金不足（需 $${cost.toLocaleString()}）` };
   }
   const nextLevels = { ...v4.levels, [facilityId]: curLv + 1 };
   const nextState: GameState = {
     ...state,
-    cash: state.cash - cost,
+    cash: cash - cost,
     v4: { ...v4, levels: nextLevels },
   };
   return { nextState: evaluateV4LegendBadges(nextState), ok: true, cost };
@@ -165,11 +169,13 @@ export function issueCorporateBond(
 ): { nextState: GameState; ok: boolean; error?: string } {
   const v4 = state.v4 ?? createInitialV4State();
   if (v4.bondIssued) return { nextState: state, ok: false, error: '企業長期債券已發行過' };
-  if (state.reputation < 75) return { nextState: state, ok: false, error: '需口碑達 75 方可發行企業債券' };
+  const reputation = Math.max(0, Math.min(100, finiteNum(state.reputation, 0)));
+  if (reputation < 75) return { nextState: state, ok: false, error: '需口碑達 75 方可發行企業債券' };
+  const cash = finiteNum(state.cash, 0);
   return {
     nextState: {
       ...state,
-      cash: state.cash + 6000,
+      cash: cash + 6000,
       v4: { ...v4, bondIssued: true },
       activeEventBanner: {
         id: `bond_${state.sessionCount}`,
@@ -189,13 +195,15 @@ export function launchAnnualPass(
 ): { nextState: GameState; ok: boolean; error?: string } {
   const v4 = state.v4 ?? createInitialV4State();
   if (v4.annualPassCount >= 3) return { nextState: state, ok: false, error: '年度限量通行證已全數售罄' };
-  if (state.reputation < 60) return { nextState: state, ok: false, error: '需口碑達 60 方可發行年卡' };
+  const reputation = Math.max(0, Math.min(100, finiteNum(state.reputation, 0)));
+  if (reputation < 60) return { nextState: state, ok: false, error: '需口碑達 60 方可發行年卡' };
+  const cash = finiteNum(state.cash, 0);
   return {
     nextState: {
       ...state,
-      cash: state.cash + 1800,
-      totalEarned: state.totalEarned + 1800,
-      loyaltyMembers: (state.loyaltyMembers ?? 0) + 15,
+      cash: cash + 1800,
+      totalEarned: finiteNum(state.totalEarned, 0) + 1800,
+      loyaltyMembers: Math.max(0, Math.round(finiteNum(state.loyaltyMembers ?? 0, 0))) + 15,
       v4: { ...v4, annualPassCount: v4.annualPassCount + 1 },
     },
     ok: true,
@@ -226,14 +234,14 @@ export function evaluateV4LegendBadges(state: GameState): GameState {
   for (const b of V4_LEGEND_BADGES) {
     if (!badges.includes(b.id) && b.check(state)) {
       badges.push(b.id);
-      bonus += b.rewardCash;
+      bonus += Math.max(0, finiteNum(b.rewardCash, 0));
     }
   }
   if (bonus === 0) return state;
   return {
     ...state,
-    cash: state.cash + bonus,
-    totalEarned: state.totalEarned + bonus,
+    cash: finiteNum(state.cash, 0) + bonus,
+    totalEarned: finiteNum(state.totalEarned, 0) + bonus,
     v4: { ...v4, legendBadges: badges },
   };
 }
@@ -244,14 +252,17 @@ export function computeExecutiveGrade(state: GameState): {
   passivePerSession: number;
 } {
   const lv = (id: string) => getV4FacilityLevel(state, id);
-  const totalV4Levels = Object.values(state.v4?.levels ?? {}).reduce((a, b) => a + b, 0);
+  const totalV4Levels = Object.values(state.v4?.levels ?? {})
+    .map((n) => Math.max(0, Math.round(finiteNum(n, 0))))
+    .reduce((a, b) => a + b, 0);
+  const reputation = Math.max(0, Math.min(100, finiteNum(state.reputation, 0)));
   const score = Math.min(
     100,
     Math.round(
-      state.reputation * 0.45 +
+      reputation * 0.45 +
         Math.min(25, totalV4Levels * 1.2) +
-        (state.v3?.staffMorale ?? 75) * 0.15 +
-        (state.v3?.urbanLegendHeat ?? 20) * 0.15,
+        finiteNum(state.v3?.staffMorale ?? 75, 75) * 0.15 +
+        finiteNum(state.v3?.urbanLegendHeat ?? 20, 20) * 0.15,
     ),
   );
   const grade: 'S' | 'A' | 'B' | 'C' = score >= 85 ? 'S' : score >= 68 ? 'A' : score >= 50 ? 'B' : 'C';
@@ -281,6 +292,12 @@ export function applyV4SettlementEffects(
   let heatDelta = 0;
   let moraleDelta = 0;
 
+  // 結算欄位守門：非有限值回落 0
+  const ticketRevenue = finiteNum(report.ticketRevenue, 0);
+  const groupSize = Math.max(0, Math.round(finiteNum(report.groupSize, 0)));
+  const staffSalaryCost = Math.max(0, finiteNum(report.staffSalaryCost ?? 0, 0));
+  report.satisfaction = Math.max(0, Math.min(100, finiteNum(report.satisfaction, 0)));
+
   if (!wasForcedStop) {
     // Revenue multipliers (portal anchor + queue display + OTA + multi-lang + midnight taxi)
     const revMult =
@@ -289,7 +306,7 @@ export function applyV4SettlementEffects(
       lv('v4_ota_partner') * 0.05 +
       lv('v4_multilang') * 0.08 +
       (lv('v4_taxi_stand') > 0 && (state.nightHour ?? 19) >= 24 ? 0.14 : 0);
-    cashDelta += Math.round(report.ticketRevenue * revMult);
+    cashDelta += Math.round(ticketRevenue * revMult);
 
     // Flat & per-guest passive revenue streams
     cashDelta +=
@@ -300,7 +317,7 @@ export function applyV4SettlementEffects(
       lv('v4_brand_docu') * 120 +
       lv('v4_store_manager') * 130 +
       lv('v4_laser_fog') * 35 +
-      (lv('v4_heartrate_bands') * 15 + lv('v4_board_game') * 24) * report.groupSize;
+      (lv('v4_heartrate_bands') * 15 + lv('v4_board_game') * 24) * groupSize;
 
     // Periodic big events (Corp TB every 3 sessions, Film Location every 5 sessions)
     if (lv('v4_corp_tb') > 0 && report.sessionNumber % 3 === 0) cashDelta += 680;
@@ -308,16 +325,17 @@ export function applyV4SettlementEffects(
 
     // Maintenance & salary reductions (Vault, Auto-Reset, Property Deed, Intern Program)
     cashDelta += lv('v4_vault_storage') * 25 + lv('v4_auto_reset') * 30 + lv('v4_property_deed') * 50;
-    if (lv('v4_intern_program') > 0 && (report.staffSalaryCost ?? 0) > 0) {
-      cashDelta += Math.round((report.staffSalaryCost ?? 0) * 0.15);
+    if (lv('v4_intern_program') > 0 && staffSalaryCost > 0) {
+      cashDelta += Math.round(staffSalaryCost * 0.15);
     }
 
     // Corporate bond coupon
     if (v4.bondIssued) cashDelta -= 95;
 
     // Tax advisor net profit retention +4%
-    if (lv('v4_tax_advisor') > 0 && report.netProfit + cashDelta > 0) {
-      cashDelta += Math.round((report.netProfit + cashDelta) * 0.04);
+    const netProfit = finiteNum(report.netProfit, 0);
+    if (lv('v4_tax_advisor') > 0 && netProfit + cashDelta > 0) {
+      cashDelta += Math.round((netProfit + cashDelta) * 0.04);
     }
 
     // Satisfaction & Reputation bonuses
@@ -344,28 +362,27 @@ export function applyV4SettlementEffects(
 
     heatDelta += lv('v4_led_ticker') * 2 + lv('v4_brand_docu') * 2;
     moraleDelta += lv('v4_night_cafe') * 3 + lv('v4_acting_academy') * 2;
-  } else if (lv('v4_floor_guides') > 0 && report.compensationCost > 0) {
-    const saved = Math.round(report.compensationCost * 0.15);
-    report.compensationCost -= saved;
+  } else if (lv('v4_floor_guides') > 0 && finiteNum(report.compensationCost, 0) > 0) {
+    const compensationCost = Math.max(0, finiteNum(report.compensationCost, 0));
+    const saved = Math.round(compensationCost * 0.15);
+    report.compensationCost = compensationCost - saved;
     cashDelta += saved;
   }
 
-  report.satisfaction = Math.min(100, report.satisfaction + satDelta);
-  report.netProfit += cashDelta;
+  report.satisfaction = Math.max(0, Math.min(100, report.satisfaction + satDelta));
+  report.netProfit = finiteNum(report.netProfit, 0) + cashDelta;
 
-  const prevV3 = state.v3;
+  const prevV3 = state.v3 ?? createInitialV3State();
   const nextState: GameState = {
     ...state,
-    cash: Math.max(0, state.cash + cashDelta),
-    totalEarned: state.totalEarned + Math.max(0, cashDelta),
-    reputation: Math.min(100, state.reputation + repDelta),
-    v3: prevV3
-      ? {
-          ...prevV3,
-          urbanLegendHeat: Math.min(100, prevV3.urbanLegendHeat + heatDelta),
-          staffMorale: Math.min(100, prevV3.staffMorale + moraleDelta),
-        }
-      : prevV3,
+    cash: Math.max(0, finiteNum(state.cash, 0) + cashDelta),
+    totalEarned: finiteNum(state.totalEarned, 0) + Math.max(0, cashDelta),
+    reputation: Math.max(0, Math.min(100, finiteNum(state.reputation, 0) + repDelta)),
+    v3: {
+      ...prevV3,
+      urbanLegendHeat: Math.max(0, Math.min(100, finiteNum(prevV3.urbanLegendHeat, 20) + heatDelta)),
+      staffMorale: Math.max(0, Math.min(100, finiteNum(prevV3.staffMorale, 75) + moraleDelta)),
+    },
   };
   return evaluateV4LegendBadges(nextState);
 }

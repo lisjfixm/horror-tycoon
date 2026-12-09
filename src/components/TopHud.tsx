@@ -33,7 +33,7 @@ const BALANCE_STYLE: Record<
 > = {
   剛好: {
     textClass: 'text-[#34d399]',
-    pillClass: 'bg-[#13241f] border-[#34d399]/50',
+    pillClass: 'bg-[#183329] border-[#34d399]/50',
     desc: '平衡剛好',
   },
   太嚇: {
@@ -62,19 +62,19 @@ export function TopHud({
   onToggleAutoAssist,
 }: TopHudProps) {
   const activeVenue: VenueThemeId = state.activeVenue ?? 'hospital';
-  const venueMeta = VENUE_META[activeVenue];
+  const venueMeta = VENUE_META[activeVenue] ?? VENUE_META.hospital;
   const isHospital = activeVenue === 'hospital';
   const activeStatus = isHospital
     ? state.venueStatus
     : (state.expansionRuns?.[activeVenue]?.status ?? 'running');
-  const statusInfo = STATUS_META[activeStatus];
+  const statusInfo = STATUS_META[activeStatus] ?? STATUS_META.running;
   const activeVenueStaffCount = (state.staff ?? []).filter(
     (s) => !s.resting && s.assignedVenue === activeVenue,
   ).length;
   const balanceInfo = BALANCE_STYLE[metrics.balanceStatus];
   const activeGuestCount = isHospital
-    ? state.guests.filter((g) => !g.exited).length
-    : (state.expansionRuns?.[activeVenue]?.guests.filter((g) => !g.exited).length ?? 0);
+    ? (state.guests ?? []).filter((g) => !g.exited).length
+    : (state.expansionRuns?.[activeVenue]?.guests ?? []).filter((g) => !g.exited).length;
   // m-05: 僅計算實際 running 的館（醫院＋各擴充分館），不把解鎖但停工施工中的館算入
   const runningVenueCount = (() => {
     let count = 0;
@@ -95,11 +95,11 @@ export function TopHud({
       <div className="mx-auto max-w-[1400px] flex flex-wrap items-center justify-between gap-3">
         {/* Top-Left Venue Identity & Live Status Strip */}
         <div
-          className="pointer-events-auto hud-glass flex items-center gap-4 px-4 py-2 rounded-lg border border-[#2c423b]"
+          className="pointer-events-auto hud-glass flex flex-wrap items-center gap-4 px-4 py-2 rounded-lg border border-[#2c423b]"
           style={{ borderLeft: `3px solid ${venueMeta.accentHex}` }}
         >
           <div className="flex flex-col">
-            <span className="text-[11px] text-[#7f988f] tracking-wider">
+            <span className="text-[11px] text-[#8ba59b] tracking-wider">
               {venueMeta.tierLabel} · {venueMeta.doorCode}
             </span>
             <div className="flex items-center gap-2">
@@ -107,6 +107,7 @@ export function TopHud({
                 {venueMeta.shortName}
               </span>
               <span
+                role="img"
                 className="inline-flex items-center gap-0.5"
                 title={`${brandRating.title}（品牌評分 ${brandRating.score}/100）`}
                 aria-label={`${brandRating.stars} 星級品牌`}
@@ -114,6 +115,7 @@ export function TopHud({
                 {[1, 2, 3, 4, 5].map((i) => (
                   <svg
                     key={i}
+                    aria-hidden="true"
                     className={`w-2.5 h-2.5 ${i <= brandRating.stars ? 'text-[#f59e0b]' : 'text-[#22342e]'}`}
                     viewBox="0 0 24 24"
                     fill={i <= brandRating.stars ? 'currentColor' : 'none'}
@@ -129,7 +131,7 @@ export function TopHud({
 
           <div className="h-7 w-px bg-[#22342e]" aria-hidden="true" />
 
-          <div className="flex items-center gap-3 text-xs whitespace-nowrap">
+          <div className="flex flex-wrap items-center gap-3 text-xs whitespace-nowrap">
             <span
               className={`inline-flex items-center gap-1.5 font-medium ${statusInfo.colorClass}`}
               data-testid="venue-status"
@@ -214,8 +216,8 @@ export function TopHud({
                 <span className="text-[#5e746c]" aria-hidden="true">·</span>
                 <button
                   type="button"
-                  onClick={() => onEmergencyFixIncident(state.activeIncidents[0].id)}
-                  className="hud-btn-press inline-flex items-center gap-1 rounded border border-[#ef4444]/80 bg-[#2a1515] px-2 py-0.5 text-[10px] font-semibold text-[#f87171] hover:bg-[#3a1d1d]"
+                  onClick={() => onEmergencyFixIncident(state.activeIncidents?.[0]?.id ?? '')}
+                  className="hud-btn-press inline-flex items-center gap-1 rounded border border-[#ef4444]/80 bg-[#2a1515] px-2 py-0.5 text-[10px] font-semibold font-mono-nums tabular-nums text-[#f87171] hover:bg-[#3a1d1d]"
                   title="點擊花費 $120 遠端緊急修復故障機關（或等待現場技師自動搶修）"
                 >
                   <IconAlert className="w-3 h-3" />
@@ -226,7 +228,7 @@ export function TopHud({
             {/* v21.0 Compact 3-Wing Multiplex Live Strip */}
             <div className="hidden 2xl:flex items-center gap-1.5 pl-1">
               {MULTIPLEX_WINGS.map((w) => {
-                const st = wingLive[w.id];
+                const st = wingLive[w.id] ?? { guestCount: 0, lostCount: 0, staffCount: 0, mastered: false };
                 return (
                   <span
                     key={w.id}
@@ -259,10 +261,10 @@ export function TopHud({
         </div>
 
         {/* Top-Right Core Economy Metrics & Utility Controls */}
-        <div className="pointer-events-auto hud-glass flex items-center gap-4 px-4 py-2 rounded-lg border border-[#2c423b]">
+        <div className="pointer-events-auto hud-glass flex flex-wrap items-center gap-4 px-4 py-2 rounded-lg border border-[#2c423b]">
           {/* Cash */}
           <div className="flex flex-col items-end">
-            <span className="text-[10px] text-[#7f988f] tracking-wider">現金資金</span>
+            <span className="text-[10px] text-[#8ba59b] tracking-wider">現金資金</span>
             <span
               className="text-base font-semibold text-[#f59e0b] font-mono-nums tabular-nums leading-tight whitespace-nowrap"
               data-testid="hud-cash"
@@ -275,7 +277,7 @@ export function TopHud({
 
           {/* v22.0 Power Load % */}
           <div className="hidden xl:flex flex-col items-end" title={`配電負載 ${powerLoad.loadKw} / ${powerLoad.capacityKw} kW`}>
-            <span className="text-[10px] text-[#7f988f] tracking-wider">電力負載</span>
+            <span className="text-[10px] text-[#8ba59b] tracking-wider">電力負載</span>
             {(() => {
               const pct = Math.round((powerLoad.loadKw / Math.max(1, powerLoad.capacityKw)) * 100);
               const cls =
@@ -288,7 +290,7 @@ export function TopHud({
 
           {/* Reputation */}
           <div className="flex flex-col items-end">
-            <span className="text-[10px] text-[#7f988f] tracking-wider">口碑評價</span>
+            <span className="text-[10px] text-[#8ba59b] tracking-wider">口碑評價</span>
             <span
               className="text-base font-semibold text-[#34d399] font-mono-nums tabular-nums leading-tight whitespace-nowrap"
               data-testid="hud-reputation"
@@ -302,17 +304,17 @@ export function TopHud({
 
           {/* Session Counter */}
           <div className="hidden sm:flex flex-col items-end">
-            <span className="text-[10px] text-[#7f988f] tracking-wider">累計場次 · 排名</span>
+            <span className="text-[10px] text-[#8ba59b] tracking-wider">累計場次 · 排名</span>
             <span
               className="text-base font-semibold text-[#dce7e2] font-mono-nums tabular-nums leading-tight whitespace-nowrap"
               data-testid="hud-sessions"
             >
-              {state.sessionCount}{' '}
+              {state.sessionCount ?? 0}{' '}
               <span className="text-xs text-[#7dd3fc]">#{globalRank.rank}</span>
             </span>
           </div>
 
-          <div className="h-7 w-px bg-[#22342e]" aria-hidden="true" />
+          <div className="h-7 w-px bg-[#22342e] hidden sm:block" aria-hidden="true" />
 
           {/* v12.0 Responsive Time Speed Control (Compact Stepper + Select + Quick Presets for Desktop/iPad/Mobile) */}
           <div className="flex items-center gap-1" role="group" aria-label="模擬倍速控制">
@@ -333,7 +335,7 @@ export function TopHud({
                     }}
                     aria-label="降低模擬倍速"
                     title="降速"
-                    className="hud-btn-press w-7 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-xs font-semibold text-[#dce7e2] hover:bg-[#1a2824] disabled:opacity-35 disabled:cursor-not-allowed"
+                    className="hud-btn-press w-7 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-xs font-semibold text-[#dce7e2] hover:bg-[#1a2824] disabled:bg-[#17221e] disabled:text-[#5e746c]"
                   >
                     -
                   </button>
@@ -344,10 +346,10 @@ export function TopHud({
                       e.currentTarget.blur();
                       onSetSpeed(Number(e.target.value) as SpeedMultiplier);
                     }}
-                    className={`h-7 px-2 rounded border text-xs font-mono-nums tabular-nums font-semibold focus:outline-none cursor-pointer ${
+                    className={`h-7 px-2 rounded border text-xs font-mono-nums tabular-nums font-semibold cursor-pointer ${
                       state.speedMultiplier >= 16
                         ? 'bg-[#1a1811] text-[#fbbf24] border-[#f59e0b]/70'
-                        : 'bg-[#13241f] text-[#6ee7b7] border-[#34d399]/60'
+                        : 'bg-[#183329] text-[#6ee7b7] border-[#34d399]/60'
                     }`}
                   >
                     {ALL_SPEEDS.map((spd) => (
@@ -366,7 +368,7 @@ export function TopHud({
                     }}
                     aria-label="提高模擬倍速"
                     title="加速"
-                    className="hud-btn-press w-7 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-xs font-semibold text-[#dce7e2] hover:bg-[#1a2824] disabled:opacity-35 disabled:cursor-not-allowed"
+                    className="hud-btn-press w-7 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-xs font-semibold text-[#dce7e2] hover:bg-[#1a2824] disabled:bg-[#17221e] disabled:text-[#5e746c]"
                   >
                     +
                   </button>
@@ -376,6 +378,8 @@ export function TopHud({
                         key={q}
                         type="button"
                         tabIndex={-1}
+                        aria-label={`切換倍速 ${q}x`}
+                        aria-pressed={state.speedMultiplier === q}
                         onClick={(e) => {
                           e.currentTarget.blur();
                           onSetSpeed(q);
@@ -429,6 +433,7 @@ export function TopHud({
                 onToggleMute();
               }}
               aria-label={muted ? '開啟音效 (M)' : '靜音 (M)'}
+              aria-pressed={muted}
               title={muted ? '開啟音效 [M]' : '靜音 [M]'}
               className="hud-btn-press w-8 h-8 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-[#dce7e2] hover:bg-[#1a2824] transition-colors"
             >
@@ -446,7 +451,7 @@ export function TopHud({
               title={autoTour ? '停止自動巡房 [T]' : '開啟自動巡房導覽 [T]'}
               className={`hud-btn-press px-2 h-8 flex items-center justify-center rounded border transition-colors text-[11px] font-medium whitespace-nowrap ${
                 autoTour
-                  ? 'bg-[#13241f] text-[#6ee7b7] border-[#34d399]/70'
+                  ? 'bg-[#183329] text-[#6ee7b7] border-[#34d399]/70'
                   : 'bg-[#121c19] hover:bg-[#1a2824] text-[#dce7e2] border-[#2c423b]'
               }`}
             >

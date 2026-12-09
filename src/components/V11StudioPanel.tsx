@@ -63,7 +63,7 @@ export function V11StudioPanel({
             <span className="text-[#34d399] font-semibold">
               {activeScenario ? `「${activeScenario.name}」` : '標準原版劇本'}
             </span>
-            {activeScenario && `（色調：${SCENARIO_MOOD_META[activeScenario.colorMood].label}）`}
+            {activeScenario && `（色調：${SCENARIO_MOOD_META[activeScenario.colorMood]?.label ?? '標準'}）`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -79,7 +79,7 @@ export function V11StudioPanel({
           <button
             type="button"
             onClick={onRunFleetTuneUp}
-            className="hud-btn-press px-3 py-1.5 rounded-md text-xs font-semibold bg-[#34d399] hover:bg-[#4ade80] text-[#07110e]"
+            className="hud-btn-press px-3 py-1.5 rounded-md text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]"
           >
             全館一鍵總體檢（修滿耐久＋清故障）
           </button>
@@ -107,9 +107,9 @@ export function V11StudioPanel({
               className="hud-btn-press text-left rounded-md border border-[#20332c] hover:border-[#34d399]/70 bg-[#101a17] p-2.5 transition-colors"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#eef5f2]">{preset.name}</span>
+                <span className="text-xs font-semibold text-[#eef5f2] min-w-0 truncate">{preset.name}</span>
                 <span
-                  className="w-2.5 h-2.5 rounded-full"
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: SCENARIO_MOOD_META[preset.colorMood].css }}
                 />
               </div>
@@ -132,14 +132,15 @@ export function V11StudioPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div>
-            <label className="block text-[11px] text-[#8ba59b] mb-1">劇本名稱</label>
+            <label htmlFor="scenario-name" className="block text-[11px] text-[#8ba59b] mb-1">劇本名稱</label>
             <input
+              id="scenario-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={28}
               aria-invalid={!nameValid}
-              className="w-full px-2.5 py-1.5 rounded bg-[#14201c] border border-[#283e36] text-[#eef5f2] text-xs focus:outline-none focus:border-[#34d399]"
+              className="w-full px-2.5 py-1.5 rounded bg-[#14201c] border border-[#283e36] text-[#eef5f2] text-xs focus:border-[#34d399]"
             />
             {!nameValid && (
               <p className="text-[11px] text-[#f87171] mt-1">劇本名稱不能為全空白</p>
@@ -148,11 +149,17 @@ export function V11StudioPanel({
 
           <div>
             <label className="block text-[11px] text-[#8ba59b] mb-1">3D 場內氛圍光色</label>
-            <div className="flex items-center gap-1.5">
+            <div
+              role="radiogroup"
+              aria-label="3D 場內氛圍光色"
+              className="flex items-center gap-1.5"
+            >
               {(Object.keys(SCENARIO_MOOD_META) as ScenarioColorMood[]).map((m) => (
                 <button
                   key={m}
                   type="button"
+                  role="radio"
+                  aria-checked={colorMood === m}
                   onClick={() => setColorMood(m)}
                   className={`hud-btn-press flex-1 py-1.5 rounded text-[11px] border transition-colors ${
                     colorMood === m
@@ -175,6 +182,7 @@ export function V11StudioPanel({
               min={1}
               max={5}
               value={scareLevel}
+              aria-label="驚嚇強度"
               onChange={(e) => setScareLevel(Number(e.target.value))}
               className="w-full accent-[#34d399]"
             />
@@ -189,6 +197,7 @@ export function V11StudioPanel({
               min={1}
               max={5}
               value={puzzleLevel}
+              aria-label="解謎密度"
               onChange={(e) => setPuzzleLevel(Number(e.target.value))}
               className="w-full accent-[#34d399]"
             />
@@ -204,6 +213,7 @@ export function V11StudioPanel({
                 min={0}
                 max={3}
                 value={fogDensity}
+                aria-label="煙霧濃度"
                 onChange={(e) => setFogDensity(Number(e.target.value))}
                 className="w-full accent-[#f59e0b]"
               />
@@ -223,7 +233,7 @@ export function V11StudioPanel({
               className={`hud-btn-press px-4 py-2 rounded text-xs font-semibold whitespace-nowrap ${
                 nameValid
                   ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#07110e]'
-                  : 'bg-[#242019] text-[#5e746c] cursor-not-allowed'
+                  : 'bg-[#17221e] text-[#5e746c] border border-[#22342e] cursor-not-allowed'
               }`}
             >
               儲存並立即啟用
@@ -235,10 +245,10 @@ export function V11StudioPanel({
       {/* Saved Custom Scenarios List */}
       <div className="space-y-2">
         <h4 className="text-xs font-semibold text-[#dce7e2]">
-          我的劇本庫（{scenarios.length} / {MAX_CUSTOM_SCENARIOS}）
+          我的劇本庫（<span className="font-mono-nums">{scenarios.length}</span> / <span className="font-mono-nums">{MAX_CUSTOM_SCENARIOS}</span>）
         </h4>
         {scenarios.length === 0 ? (
-          <div className="flex items-center gap-2.5 p-3 rounded-md border border-[#1f302a] bg-[#0d1513] text-[#7f988f]">
+          <div className="flex items-center gap-2.5 p-3 rounded-md border border-[#1f302a] bg-[#0d1513] text-[#8ba59b]">
             <IconClipboard className="w-4 h-4 shrink-0" />
             <span className="text-[11px] leading-relaxed">尚未儲存自訂劇本，可套用上方專業範本，或在下方設計全新劇本。</span>
           </div>
@@ -256,8 +266,8 @@ export function V11StudioPanel({
                       : 'border-[#1f302a] bg-[#0d1513]'
                   }`}
                 >
-                  <div>
-                    <div className="text-xs font-semibold text-[#eef5f2]">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#eef5f2] min-w-0 truncate">
                       {sc.name}{' '}
                       <span className="text-[10px] font-normal text-[#8ba59b]">
                         · {SCENARIO_MOOD_META[sc.colorMood].label}
@@ -274,7 +284,7 @@ export function V11StudioPanel({
                       className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-semibold ${
                         isActive
                           ? 'bg-[#1a3a2f] text-[#6ee7b7]'
-                          : 'bg-[#34d399] hover:bg-[#4ade80] text-[#07110e]'
+                          : 'bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]'
                       }`}
                     >
                       {isActive ? '停用' : '啟用'}

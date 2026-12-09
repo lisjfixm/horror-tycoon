@@ -41,35 +41,38 @@ export function V5MasterPanel({
   const [tab, setTab] = useState<MasterTab>('hosp');
   const v5 = state.v5 ?? createInitialV5State();
   const prestige = computePrestigeMultiplier(state);
-  const ownedSet = new Set(v5.ownedUpgrades);
-  const policySet = new Set(v5.activePolicies);
-  const relicSet = new Set(v5.unlockedRelics);
+  const ownedUpgrades = v5.ownedUpgrades ?? [];
+  const activePolicies = v5.activePolicies ?? [];
+  const unlockedRelics = v5.unlockedRelics ?? [];
+  const ownedSet = new Set(ownedUpgrades);
+  const policySet = new Set(activePolicies);
+  const relicSet = new Set(unlockedRelics);
 
-  const totalDone = v5.ownedUpgrades.length + v5.activePolicies.length + v5.unlockedRelics.length;
+  const totalDone = ownedUpgrades.length + activePolicies.length + unlockedRelics.length;
   const totalCatalogCount = V5_UPGRADES.length + V5_POLICIES.length + V5_RELICS.length;
   const estCash =
     V5_UPGRADES.filter((u) => ownedSet.has(u.id)).reduce((s, u) => s + u.cashPerSession, 0) +
     V5_POLICIES.filter((p) => policySet.has(p.id)).reduce((s, p) => s + p.cashPerSession, 0) +
-    v5.unlockedRelics.length * 45;
+    unlockedRelics.length * 45;
 
   return (
     <div className="space-y-5">
       {/* Top KPI & Batch Action Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3 rounded border border-[#2a4a3f] bg-[#0f1d18]">
-          <div className="text-[11px] text-[#7f988f]">典藏總完成度</div>
+          <div className="text-[11px] text-[#8ba59b]">典藏總完成度</div>
           <div className="text-base font-bold font-mono-nums text-[#34d399] mt-0.5">
             {totalDone} / {totalCatalogCount} 項
           </div>
         </div>
         <div className="p-3 rounded border border-[#22342e] bg-[#101816]">
-          <div className="text-[11px] text-[#7f988f]">典藏被動加乘</div>
+          <div className="text-[11px] text-[#8ba59b]">典藏被動加乘</div>
           <div className="text-base font-bold font-mono-nums text-[#f59e0b] mt-0.5">
             +${estCash.toLocaleString()}/場
           </div>
         </div>
         <div className="p-3 rounded border border-[#22342e] bg-[#101816]">
-          <div className="text-[11px] text-[#7f988f]">百年傳承聲望倍率</div>
+          <div className="text-[11px] text-[#8ba59b]">百年傳承聲望倍率</div>
           <div className="text-base font-bold font-mono-nums text-[#7dd3fc] mt-0.5">
             x{prestige.toFixed(2)}
           </div>
@@ -124,12 +127,13 @@ export function V5MasterPanel({
                   active ? 'border-[#34d399]/60 bg-[#0f1f19]' : 'border-[#20302b] bg-[#101816]'
                 }`}
               >
-                <div>
-                  <div className="text-xs font-semibold text-[#eef5f2]">{p.name}</div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#eef5f2] min-w-0 truncate">{p.name}</div>
                   <div className="text-[11px] text-[#8ba59b] mt-0.5">{p.effectSummary}</div>
                 </div>
                 <button
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onTogglePolicy(p.id)}
                   className={`hud-btn-press px-3 py-1 rounded text-xs font-semibold whitespace-nowrap ${
                     active
@@ -155,7 +159,7 @@ export function V5MasterPanel({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#eef5f2]">{r.name}</span>
+                  <span className="font-semibold text-[#eef5f2] min-w-0 truncate">{r.name}</span>
                   <span className="font-mono-nums text-[11px] text-[#f59e0b]">
                     {found ? '已收藏 (+$45/場)' : '未尋獲'}
                   </span>
@@ -177,20 +181,20 @@ export function V5MasterPanel({
                   owned ? 'border-[#255243] bg-[#0f1f19]' : 'border-[#20302b] bg-[#101816]'
                 }`}
               >
-                <div>
-                  <div className="text-xs font-semibold text-[#eef5f2]">{u.name}</div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#eef5f2] min-w-0 truncate">{u.name}</div>
                   <div className="text-[11px] text-[#6ee7b7] mt-0.5">{u.effectSummary}</div>
                 </div>
                 <button
                   type="button"
                   disabled={owned || !canAfford}
                   onClick={() => onBuyUpgrade(u.id)}
-                  className={`hud-btn-press px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap ${
+                  className={`hud-btn-press px-3 py-1.5 rounded text-xs font-semibold font-mono-nums whitespace-nowrap ${
                     owned
                       ? 'bg-[#162b23] text-[#34d399]'
                       : canAfford
                         ? 'bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]'
-                        : 'bg-[#17211e] text-[#5e746c]'
+                        : 'bg-[#17221e] text-[#5e746c] border border-[#22342e]'
                   }`}
                 >
                   {owned ? '已安裝' : `$${u.cost}`}

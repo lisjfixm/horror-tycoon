@@ -6,6 +6,25 @@
 
 export type CutawaySide = 'north' | 'south' | 'east' | 'west';
 
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** 牆陣列守門：非陣列或含非有限座標的牆一律過濾 */
+function normalizeWalls(walls: WallBox[] | undefined): WallBox[] {
+  if (!Array.isArray(walls)) return [];
+  return walls.filter(
+    (w) =>
+      w &&
+      Number.isFinite(Number(w.x)) &&
+      Number.isFinite(Number(w.z)) &&
+      Number.isFinite(Number(w.w)) &&
+      Number.isFinite(Number(w.d)),
+  );
+}
+
 export interface CutawayState {
   north: boolean;
   south: boolean;
@@ -38,12 +57,14 @@ export function computeCutawaySides(
   camOffsetZ: number,
   prev?: CutawayState,
 ): CutawayState {
-  const len = Math.hypot(camOffsetX, camOffsetZ);
-  if (len < 1e-4) {
+  const ox = finiteNum(camOffsetX, 0);
+  const oz = finiteNum(camOffsetZ, 0);
+  const len = Math.hypot(ox, oz);
+  if (!Number.isFinite(len) || len < 1e-4) {
     return prev ?? { north: false, south: true, east: false, west: false };
   }
-  const nx = camOffsetX / len;
-  const nz = camOffsetZ / len;
+  const nx = ox / len;
+  const nz = oz / len;
 
   const HIDE_THRESH = 0.34;
   const SHOW_THRESH = 0.22;
@@ -220,13 +241,15 @@ export function resolveWallCollisions(
   radius: number,
   walls: WallBox[],
 ): { x: number; z: number } {
-  let px = x;
-  let pz = z;
+  let px = finiteNum(x, 0);
+  let pz = finiteNum(z, 0);
+  const r = Math.max(0, finiteNum(radius, 0));
+  const safeWalls = normalizeWalls(walls);
 
   for (let iter = 0; iter < 4; iter++) {
     let moved = false;
-    for (let i = 0; i < walls.length; i++) {
-      const wall = walls[i];
+    for (let i = 0; i < safeWalls.length; i++) {
+      const wall = safeWalls[i];
       const halfW = wall.w * 0.5;
       const halfD = wall.d * 0.5;
       const minX = wall.x - halfW;
@@ -277,16 +300,19 @@ export function circleIntersectsAnyWall(
   walls: WallBox[],
   eps = 1e-3,
 ): WallBox | null {
-  const effectiveR = Math.max(0, radius - eps);
+  const px = finiteNum(x, 0);
+  const pz = finiteNum(z, 0);
+  const effectiveR = Math.max(0, finiteNum(radius, 0) - eps);
   const rSq = effectiveR * effectiveR;
-  for (let i = 0; i < walls.length; i++) {
-    const wall = walls[i];
+  const safeWalls = normalizeWalls(walls);
+  for (let i = 0; i < safeWalls.length; i++) {
+    const wall = safeWalls[i];
     const halfW = wall.w * 0.5;
     const halfD = wall.d * 0.5;
-    const closestX = Math.max(wall.x - halfW, Math.min(x, wall.x + halfW));
-    const closestZ = Math.max(wall.z - halfD, Math.min(z, wall.z + halfD));
-    const dx = x - closestX;
-    const dz = z - closestZ;
+    const closestX = Math.max(wall.x - halfW, Math.min(px, wall.x + halfW));
+    const closestZ = Math.max(wall.z - halfD, Math.min(pz, wall.z + halfD));
+    const dx = px - closestX;
+    const dz = pz - closestZ;
     if (dx * dx + dz * dz < rSq) {
       return wall;
     }
@@ -306,25 +332,31 @@ export function segmentIntersectsAnyWall(
   radius: number,
   walls: WallBox[],
 ): WallBox | null {
-  const dx = x2 - x1;
-  const dz = z2 - z1;
+  const ax1 = finiteNum(x1, 0);
+  const az1 = finiteNum(z1, 0);
+  const ax2 = finiteNum(x2, 0);
+  const az2 = finiteNum(z2, 0);
+  const r = Math.max(0, finiteNum(radius, 0));
+  const dx = ax2 - ax1;
+  const dz = az2 - az1;
+  const safeWalls = normalizeWalls(walls);
 
-  for (let i = 0; i < walls.length; i++) {
-    const wall = walls[i];
-    const minX = wall.x - wall.w * 0.5 - radius;
-    const maxX = wall.x + wall.w * 0.5 + radius;
-    const minZ = wall.z - wall.d * 0.5 - radius;
-    const maxZ = wall.z + wall.d * 0.5 + radius;
+  for (let i = 0; i < safeWalls.length; i++) {
+    const wall = safeWalls[i];
+    const minX = wall.x - wall.w * 0.5 - r;
+    const maxX = wall.x + wall.w * 0.5 + r;
+    const minZ = wall.z - wall.d * 0.5 - r;
+    const maxZ = wall.z + wall.d * 0.5 + r;
 
     let tMin = 0;
     let tMax = 1;
 
     if (Math.abs(dx) < 1e-9) {
-      if (x1 <= minX || x1 >= maxX) continue;
+      if (ax1 <= minX || ax1 >= maxX) continue;
     } else {
       const invD = 1 / dx;
-      let t1 = (minX - x1) * invD;
-      let t2 = (maxX - x1) * invD;
+      let t1 = (minX - ax1) * invD;
+      let t2 = (maxX - ax1) * invD;
       if (t1 > t2) {
         const tmp = t1;
         t1 = t2;
@@ -336,11 +368,11 @@ export function segmentIntersectsAnyWall(
     }
 
     if (Math.abs(dz) < 1e-9) {
-      if (z1 <= minZ || z1 >= maxZ) continue;
+      if (az1 <= minZ || az1 >= maxZ) continue;
     } else {
       const invD = 1 / dz;
-      let t1 = (minZ - z1) * invD;
-      let t2 = (maxZ - z1) * invD;
+      let t1 = (minZ - az1) * invD;
+      let t2 = (maxZ - az1) * invD;
       if (t1 > t2) {
         const tmp = t1;
         t1 = t2;

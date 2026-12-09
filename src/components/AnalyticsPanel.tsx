@@ -14,10 +14,15 @@ interface AnalyticsPanelProps {
 
 function StarRating({ rating }: { rating: number }) {
   return (
-    <span className="inline-flex items-center gap-0.5" aria-label={`${rating} 顆星`}>
+    <span
+      role="img"
+      className="inline-flex shrink-0 items-center gap-0.5"
+      aria-label={`${rating} 顆星`}
+    >
       {[1, 2, 3, 4, 5].map((i) => (
         <svg
           key={i}
+          aria-hidden="true"
           className={`w-3 h-3 ${i <= rating ? 'text-[#f59e0b]' : 'text-[#22342e]'}`}
           viewBox="0 0 24 24"
           fill={i <= rating ? 'currentColor' : 'none'}
@@ -54,12 +59,14 @@ function EmptyState({
 }
 
 export function AnalyticsPanel({
-  reports,
-  reviews,
+  reports: rawReports,
+  reviews: rawReviews,
   totalEarned = 0,
   totalGuestsServed = 0,
   state,
 }: AnalyticsPanelProps) {
+  const reports = rawReports ?? [];
+  const reviews = rawReviews ?? [];
   const multiplexDiag = state ? computeMultiplexDiagnostics(state) : null;
   const vipTier = state ? getMultiplexVipTier(state.multiplexVipPassLevel) : null;
   const recent = [...reports].slice(0, 10).reverse();
@@ -137,7 +144,7 @@ export function AnalyticsPanel({
               // m-09: 延後回收 object URL，避免行動裝置下載被攔截
               window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             }}
-            className="hud-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[#121c19] hover:bg-[#17241f] text-[#dce7e2] border border-[#2c423b]"
+            className="hud-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[#121c19] hover:bg-[#17241f] hover:border-[#3a564c] text-[#dce7e2] border border-[#2c423b]"
           >
             <IconSave className="w-3.5 h-3.5 text-[#6ee7b7]" />
             匯出歷史財務報表（CSV）
@@ -155,11 +162,11 @@ export function AnalyticsPanel({
                 導覽效率 {multiplexDiag.efficiencyPct}%
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] font-mono-nums">
-              <span className="px-2 py-0.5 rounded bg-[#13241f] text-[#6ee7b7] border border-[#2c423b]">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] font-mono-nums">
+              <span className="whitespace-nowrap rounded border border-[#2c423b] bg-[#183329] px-2 py-0.5 text-[#6ee7b7]">
                 {vipTier.name}
               </span>
-              <span className="text-[#fbbf24]">
+              <span className="min-w-0 truncate text-[#fbbf24]">
                 聯票累計轉換 {state.vipPassConversions ?? 0} 次
               </span>
             </div>
@@ -168,21 +175,21 @@ export function AnalyticsPanel({
             {multiplexDiag.wings.map((w) => (
               <div
                 key={w.wingId}
-                className="rounded-lg bg-[#13201d] border border-[#22342e] px-2.5 py-2 flex items-center justify-between gap-2"
+                className="rounded-lg bg-[#121c19] border border-[#22342e] px-2.5 py-2 flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
                   <div className="text-[11px] font-semibold text-[#eef5f2]">{w.code}</div>
-                  <div className="text-[10px] font-mono-nums text-[#8ba59b]">
+                  <div className="whitespace-nowrap text-[10px] font-mono-nums text-[#8ba59b]">
                     客團 {w.guestCount} · 迷航 {w.lostCount}
                   </div>
                 </div>
                 <span
-                  className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded font-medium border ${
+                  className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium ${
                     w.status === '迷航風險高'
                       ? 'bg-[#2a1515] text-[#f87171] border-[#3a1f1f]'
                       : w.status === '繁忙'
                         ? 'bg-[#1a1811] text-[#fbbf24] border-[#3a2f16]'
-                        : 'bg-[#13241f] text-[#34d399] border-[#2c423b]'
+                        : 'bg-[#183329] text-[#34d399] border-[#2c423b]'
                   }`}
                 >
                   {w.status}
@@ -196,25 +203,25 @@ export function AnalyticsPanel({
       {/* v1.4 Executive KPI Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="hud-card rounded-xl p-3">
-          <div className="text-[11px] text-[#7f988f]">累計總營收</div>
+          <div className="text-[11px] text-[#8ba59b]">累計總營收</div>
           <div className="mt-0.5 text-base font-bold font-mono-nums tabular-nums text-[#f59e0b] whitespace-nowrap">
             ${Math.round(totalEarned).toLocaleString()}
           </div>
         </div>
         <div className="hud-card rounded-xl p-3">
-          <div className="text-[11px] text-[#7f988f]">近 10 場均利</div>
+          <div className="text-[11px] text-[#8ba59b]">近 10 場均利</div>
           <div className="mt-0.5 text-base font-bold font-mono-nums tabular-nums text-[#34d399] whitespace-nowrap">
             ${avgProfit.toLocaleString()}
           </div>
         </div>
         <div className="hud-card rounded-xl p-3">
-          <div className="text-[11px] text-[#7f988f]">累計接待人次</div>
+          <div className="text-[11px] text-[#8ba59b]">累計接待人次</div>
           <div className="mt-0.5 text-base font-bold font-mono-nums tabular-nums text-[#dce7e2] whitespace-nowrap">
             {totalGuestsServed.toLocaleString()} 人
           </div>
         </div>
         <div className="hud-card rounded-xl p-3">
-          <div className="text-[11px] text-[#7f988f]">近 10 場均滿意</div>
+          <div className="text-[11px] text-[#8ba59b]">近 10 場均滿意</div>
           <div className="mt-0.5 text-base font-bold font-mono-nums tabular-nums text-[#7dd3fc] whitespace-nowrap">
             {recent.length > 0 ? `${avgSat} 分` : '--'}
           </div>
@@ -362,8 +369,8 @@ export function AnalyticsPanel({
               {topBottlenecks.map(([room, count]) => (
                 <div key={room} className="space-y-1">
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="text-[#dce7e2] truncate">{room}</span>
-                    <span className="font-mono-nums tabular-nums text-[#8ba59b]">{count} 次</span>
+                    <span className="min-w-0 truncate text-[#dce7e2]">{room}</span>
+                    <span className="shrink-0 font-mono-nums tabular-nums text-[#8ba59b]">{count} 次</span>
                   </div>
                   <div className="h-1.5 rounded bg-[#15241f] overflow-hidden">
                     <div
@@ -393,10 +400,10 @@ export function AnalyticsPanel({
               {reviews.slice(0, 6).map((rev) => (
                 <div
                   key={rev.id}
-                  className="p-2.5 rounded-lg border border-[#22342e] bg-[#13201d] space-y-1 transition-colors hover:border-[rgba(52,211,153,0.45)]"
+                  className="p-2.5 rounded-lg border border-[#22342e] bg-[#121c19] space-y-1 transition-colors hover:border-[rgba(52,211,153,0.45)]"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] font-medium text-[#eef5f2] truncate">
+                    <div className="min-w-0 text-[11px] font-medium text-[#eef5f2] truncate">
                       {rev.author}{' '}
                       <span className="text-[#5e746c] font-normal">{rev.handle}</span>
                     </div>
@@ -405,10 +412,10 @@ export function AnalyticsPanel({
                   <p className="text-[11px] leading-relaxed text-[#dce7e2]">{rev.text}</p>
                   <div className="flex items-center justify-between gap-2 pt-0.5">
                     <div className="flex flex-wrap gap-1">
-                      {rev.tags.map((t) => (
+                      {(rev.tags ?? []).map((t) => (
                         <span
                           key={t}
-                          className="text-[10px] px-1.5 py-0.5 rounded bg-[#13241f] text-[#6ee7b7] border border-[#22342e]"
+                          className="text-[10px] rounded border border-[#22342e] bg-[#183329] px-1.5 py-0.5 text-[#6ee7b7]"
                         >
                           {t}
                         </span>
@@ -419,7 +426,7 @@ export function AnalyticsPanel({
                         className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${
                           rev.source === 'gemini'
                             ? 'bg-[#101e26] text-[#7dd3fc] border-[#1f3a47]'
-                            : 'bg-[#15241f] text-[#8ba59b] border-[#22342e]'
+                            : 'bg-[#183329] text-[#8ba59b] border-[#22342e]'
                         }`}
                       >
                         {rev.source === 'gemini' ? 'AI' : 'LOCAL'}

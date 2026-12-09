@@ -52,25 +52,25 @@ export function V3HubPanel({
       {/* Row 0: Empire Valuation, Urban Legend Heat, Staff Morale & Awards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3 rounded border border-[#244238] bg-[#0f1c18]">
-          <div className="text-[11px] text-[#7f988f]">驚魂帝國總估值</div>
+          <div className="text-[11px] text-[#8ba59b]">驚魂帝國總估值</div>
           <div className="text-base font-bold font-mono-nums text-[#f59e0b] mt-0.5">
             ${valuation.toLocaleString()}
           </div>
         </div>
         <div className="p-3 rounded border border-[#244238] bg-[#0f1c18]">
-          <div className="text-[11px] text-[#7f988f]">都市傳說熱度</div>
+          <div className="text-[11px] text-[#8ba59b]">都市傳說熱度</div>
           <div className="text-base font-bold font-mono-nums text-[#f87171] mt-0.5">
             {v3.urbanLegendHeat}/100 {v3.urbanLegendHeat >= 75 ? '(+15%)' : ''}
           </div>
         </div>
         <div className="p-3 rounded border border-[#244238] bg-[#0f1c18]">
-          <div className="text-[11px] text-[#7f988f]">團隊士氣指數</div>
+          <div className="text-[11px] text-[#8ba59b]">團隊士氣指數</div>
           <div className="text-base font-bold font-mono-nums text-[#34d399] mt-0.5">
             {v3.staffMorale}/100
           </div>
         </div>
         <div className="p-3 rounded border border-[#244238] bg-[#0f1c18]">
-          <div className="text-[11px] text-[#7f988f]">年度金嚇獎座</div>
+          <div className="text-[11px] text-[#8ba59b]">年度金嚇獎座</div>
           <div className="text-base font-bold font-mono-nums text-[#7dd3fc] mt-0.5">
             {v3.annualAwardCount} 座
           </div>
@@ -94,7 +94,7 @@ export function V3HubPanel({
               type="button"
               disabled={state.cash < 1000}
               onClick={() => onDeposit(1000)}
-              className="hud-btn-press flex-1 py-1.5 rounded text-xs font-semibold bg-[#1f3a31] hover:bg-[#2a4e42] disabled:bg-[#15201d] disabled:text-[#5e746c] text-[#6ee7b7]"
+              className="hud-btn-press flex-1 py-1.5 rounded text-xs font-semibold font-mono-nums bg-[#1f3a31] hover:bg-[#2a4e42] disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] text-[#6ee7b7]"
             >
               存入 $1,000
             </button>
@@ -102,7 +102,7 @@ export function V3HubPanel({
               type="button"
               disabled={v3.treasuryDeposit < 1000}
               onClick={() => onWithdraw(1000)}
-              className="hud-btn-press flex-1 py-1.5 rounded text-xs font-semibold bg-[#241e12] hover:bg-[#332a18] disabled:bg-[#15201d] disabled:text-[#5e746c] text-[#fbbf24]"
+              className="hud-btn-press flex-1 py-1.5 rounded text-xs font-semibold font-mono-nums bg-[#241e12] hover:bg-[#332a18] disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] text-[#fbbf24]"
             >
               提領 $1,000
             </button>
@@ -114,14 +114,14 @@ export function V3HubPanel({
             <h3 className="text-sm font-semibold text-[#eef5f2]">年度密室「金嚇獎」評選賽</h3>
             <span className="text-[11px] font-mono-nums text-[#fbbf24]">獎金 $3,000 · 口碑 +8</span>
           </div>
-          <p className="text-[11px] text-[#b4a178]">
+          <p className="text-[11px] text-[#8ba59b]">
             報名費 $500（每 10 場限報名一次）。品牌評分達 55 且口碑 65 以上即勇奪年度金獎。
           </p>
           <button
             type="button"
             disabled={state.cash < 500 || (v3.lastAwardSession > 0 && state.sessionCount - v3.lastAwardSession < 10)}
             onClick={onEnterAward}
-            className="hud-btn-press w-full py-1.5 rounded text-xs font-semibold bg-[#f59e0b] hover:bg-[#fbbf24] disabled:bg-[#1f1c15] disabled:text-[#5e746c] text-[#07110e]"
+            className="hud-btn-press w-full py-1.5 rounded text-xs font-semibold font-mono-nums bg-[#f59e0b] hover:bg-[#fbbf24] disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] text-[#07110e]"
           >
             報名角逐年度金嚇獎 ($500)
           </button>
@@ -133,7 +133,7 @@ export function V3HubPanel({
         <h3 className="text-sm font-semibold text-[#eef5f2]">政府文創與夜間觀光補助金（免償還）</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {CULTURAL_GRANTS.map((g) => {
-            const claimed = v3.grantClaimedIds.includes(g.id);
+            const claimed = (v3.grantClaimedIds ?? []).includes(g.id);
             const eligible = brand.stars >= g.requiredStars;
             return (
               <div
@@ -143,9 +143,9 @@ export function V3HubPanel({
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-[#eef5f2]">{g.title}</span>
-                    <span className="font-mono-nums text-[#f59e0b]">+${g.amount.toLocaleString()}</span>
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-semibold text-[#eef5f2] min-w-0 truncate">{g.title}</span>
+                    <span className="font-mono-nums text-[#f59e0b] shrink-0">+${g.amount.toLocaleString()}</span>
                   </div>
                   <p className="text-[10px] text-[#8ba59b] mt-1">{g.description}</p>
                 </div>
@@ -153,12 +153,12 @@ export function V3HubPanel({
                   type="button"
                   disabled={claimed || !eligible}
                   onClick={() => onClaimGrant(g.id)}
-                  className={`hud-btn-press w-full py-1 rounded text-[11px] font-semibold ${
+                  className={`hud-btn-press w-full py-1 rounded text-[11px] font-semibold font-mono-nums ${
                     claimed
                       ? 'bg-[#162b23] text-[#34d399]'
                       : eligible
                         ? 'bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]'
-                        : 'bg-[#15201d] text-[#5e746c]'
+                        : 'bg-[#17221e] text-[#5e746c] border border-[#22342e]'
                   }`}
                 >
                   {claimed ? '已核撥領取' : eligible ? '立即申領' : `需品牌 ${g.requiredStars} 星`}
@@ -175,7 +175,11 @@ export function V3HubPanel({
           <h3 className="text-sm font-semibold text-[#eef5f2]">營運策略與香氛沉浸設定</h3>
           <div className="space-y-2">
             <div className="text-[11px] text-[#8ba59b]">動態票價策略</div>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div
+              role="radiogroup"
+              aria-label="動態票價策略"
+              className="grid grid-cols-3 gap-1.5"
+            >
               {(
                 [
                   { id: 'flat', label: '均一標準' },
@@ -186,6 +190,8 @@ export function V3HubPanel({
                 <button
                   key={m.id}
                   type="button"
+                  role="radio"
+                  aria-checked={v3.dynamicPricingMode === m.id}
                   onClick={() => onSetDynamicPricing(m.id)}
                   className={`hud-btn-press py-1.5 px-2 rounded text-[11px] border ${
                     v3.dynamicPricingMode === m.id
@@ -201,11 +207,17 @@ export function V3HubPanel({
 
           <div className="space-y-2">
             <div className="text-[11px] text-[#8ba59b]">場內嗅覺香氛系統</div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div
+              role="radiogroup"
+              aria-label="場內嗅覺香氛系統"
+              className="grid grid-cols-2 gap-1.5"
+            >
               {SCENT_PROFILES.map((sp) => (
                 <button
                   key={sp.id}
                   type="button"
+                  role="radio"
+                  aria-checked={v3.scentProfile === sp.id}
                   onClick={() => onSetScent(sp.id)}
                   title={sp.desc}
                   className={`hud-btn-press py-1.5 px-2 rounded text-[11px] border ${
@@ -226,6 +238,7 @@ export function V3HubPanel({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              aria-pressed={v3.waiverMode === 'strict_waiver'}
               onClick={() => onSetWaiverMode(v3.waiverMode === 'standard' ? 'strict_waiver' : 'standard')}
               className={`hud-btn-press py-2 px-2.5 rounded text-xs border ${
                 v3.waiverMode === 'strict_waiver'
@@ -237,6 +250,7 @@ export function V3HubPanel({
             </button>
             <button
               type="button"
+              aria-pressed={v3.staffBonusActive}
               onClick={onToggleStaffBonus}
               className={`hud-btn-press py-2 px-2.5 rounded text-xs border ${
                 v3.staffBonusActive
@@ -255,6 +269,7 @@ export function V3HubPanel({
             </button>
             <button
               type="button"
+              aria-pressed={v3.hudContrastMode === 'high_contrast'}
               onClick={onToggleContrast}
               className={`hud-btn-press py-2 px-2.5 rounded text-xs border ${
                 v3.hudContrastMode === 'high_contrast'
@@ -281,16 +296,16 @@ export function V3HubPanel({
             ] as const
           ).map((item) => (
             <div key={item.key} className="p-3.5 rounded border border-[#20302b] bg-[#101816] space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#eef5f2]">{item.name}</span>
-                <span className="font-mono-nums text-[#6ee7b7]">Lv.{item.lv}/3</span>
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-semibold text-[#eef5f2] min-w-0 truncate">{item.name}</span>
+                <span className="font-mono-nums text-[#6ee7b7] shrink-0">Lv.{item.lv}/3</span>
               </div>
               <div className="text-[10px] text-[#8ba59b]">{item.sub}</div>
               <button
                 type="button"
                 disabled={item.lv >= 3 || state.cash < item.cost}
                 onClick={() => onUpgradeTier(item.key)}
-                className="hud-btn-press w-full py-1 rounded text-[11px] font-semibold bg-[#1f3a31] hover:bg-[#2a4e42] disabled:bg-[#15201d] disabled:text-[#5e746c] text-[#6ee7b7]"
+                className="hud-btn-press w-full py-1 rounded text-[11px] font-semibold font-mono-nums bg-[#1f3a31] hover:bg-[#2a4e42] disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] text-[#6ee7b7]"
               >
                 {item.lv >= 3 ? '已達滿級' : `升級 $${item.cost}`}
               </button>
@@ -319,9 +334,9 @@ export function V3HubPanel({
               }`}
             >
               <div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[#eef5f2]">{f.name}</span>
-                  <span className="font-mono-nums text-[#f59e0b]">{f.owned ? '已啟用' : `$${f.cost}`}</span>
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span className="font-semibold text-[#eef5f2] min-w-0 truncate">{f.name}</span>
+                  <span className="font-mono-nums text-[#f59e0b] shrink-0">{f.owned ? '已啟用' : `$${f.cost}`}</span>
                 </div>
                 <p className="text-[10px] text-[#8ba59b] mt-1">{f.desc}</p>
               </div>
@@ -329,7 +344,7 @@ export function V3HubPanel({
                 type="button"
                 disabled={f.owned || state.cash < f.cost}
                 onClick={() => onBuyOneTime(f.id)}
-                className="hud-btn-press w-full py-1 rounded text-[11px] font-semibold bg-[#1f3a31] hover:bg-[#2a4e42] disabled:bg-[#15201d] disabled:text-[#5e746c] text-[#6ee7b7]"
+                className="hud-btn-press w-full py-1 rounded text-[11px] font-semibold font-mono-nums bg-[#1f3a31] hover:bg-[#2a4e42] disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] text-[#6ee7b7]"
               >
                 {f.owned ? '運作中' : '立即建置'}
               </button>

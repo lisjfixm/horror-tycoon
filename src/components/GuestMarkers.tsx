@@ -96,11 +96,11 @@ function getActionBadge(
 }
 
 export function GuestMarkers({ markers, activeVenue = 'hospital' }: GuestMarkersProps) {
-  if (markers.length === 0) return null;
+  if ((markers ?? []).length === 0) return null;
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none overflow-hidden" aria-hidden="true">
-      {markers.map((m) => {
+      {(markers ?? []).map((m) => {
         const badge = getActionBadge(m.action, activeVenue);
         if (!badge) return null;
         const alertAction =
@@ -116,7 +116,7 @@ export function GuestMarkers({ markers, activeVenue = 'hospital' }: GuestMarkers
             style={{
               left: `${m.x}px`,
               top: `${m.y}px`,
-              borderColor: alertAction ? badge.color : 'rgba(60, 88, 78, 0.72)',
+              borderColor: alertAction ? badge.color : 'rgba(44, 66, 59, 0.72)',
               color: badge.color,
             }}
           >

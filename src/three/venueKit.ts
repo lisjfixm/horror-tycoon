@@ -316,9 +316,13 @@ export function mkBeam(
   const b = new THREE.Vector3(...p2);
   const dir = b.clone().sub(a);
   const len = dir.length();
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(thick, thick, len, 6), mat);
+  // Degenerate segment (identical endpoints or non-finite coords): fall back to a zero-length
+  // upright cylinder so the quaternion never receives a zero/NaN direction.
+  const safeLen = Number.isFinite(len) && len > 1e-5 ? len : 1e-5;
+  const safeDir = dir.lengthSq() > 1e-10 ? dir.normalize() : new THREE.Vector3(0, 1, 0);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(thick, thick, safeLen, 6), mat);
   m.position.copy(a.clone().add(b).multiplyScalar(0.5));
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), safeDir);
   parent.add(m);
   return m;
 }

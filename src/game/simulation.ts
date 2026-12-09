@@ -68,12 +68,16 @@ import {
   applyV5SettlementEffects,
   createInitialV5State,
   migrateV5State,
+  V5_UPGRADES,
+  V5_POLICIES,
+  V5_RELICS,
 } from './v5Systems';
 import {
   applyV8SettlementEffects,
   computeV8Totals,
   createInitialV8State,
   migrateV8State,
+  V8_UPGRADES,
 } from './v8Systems';
 import {
   applyV9SettlementEffects,
@@ -81,6 +85,7 @@ import {
   computeV9TalentBonuses,
   createInitialV9State,
   migrateV9State,
+  V9_TALENTS,
 } from './v9Systems';
 import {
   applyV11SettlementEffects,
@@ -100,6 +105,7 @@ import {
   computeV15Totals,
   createInitialV15State,
   migrateV15State,
+  V15_ITEMS,
 } from './v15Systems';
 import {
   applyV16SettlementEffects,
@@ -121,6 +127,8 @@ import {
   applyV4SettlementEffects,
   createInitialV4State,
   migrateV4State,
+  V4_FACILITIES,
+  V4_LEGEND_BADGES,
 } from './v4Systems';
 import {
   applyV3SettlementEffects,
@@ -240,6 +248,33 @@ function pickEnum<T extends string>(ids: readonly T[], raw: unknown, fallback: T
   return typeof raw === 'string' && (ids as readonly string[]).includes(raw) ? (raw as T) : fallback;
 }
 
+const PROP_SLOT_MODES: readonly PropSlotMode[] = ['scare', 'atmosphere', 'guidance'];
+
+/** 布林守門：僅 true 或字串 'true' 視為真；字串 "false"／0／null／undefined 一律 false */
+function guardBool(raw: unknown): boolean {
+  return raw === true || raw === 'true';
+}
+
+/** 可轉有限數字守門：排除 NaN／Infinity／非數字字串（字串 "1234" 視為合法） */
+function finiteConvertible(raw: unknown): boolean {
+  if (raw === null || raw === undefined) return false;
+  const n = Number(raw);
+  return Number.isFinite(n);
+}
+
+/** slotConfigs 逐值白名單守門：壞值回落該 slot 預設 mode；未知 slot id 不透傳 */
+function normalizeSlotConfigs(raw: unknown): Record<string, PropSlotMode> {
+  const out: Record<string, PropSlotMode> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const defaults = new Map(PROP_SLOTS.map((p) => [p.id, p.defaultMode] as const));
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const def = defaults.get(k);
+    if (!def) continue;
+    out[k] = pickEnum(PROP_SLOT_MODES, v, def);
+  }
+  return out;
+}
+
 /** 巢狀物件淺層守門：非純物件（含 null／陣列／字串）一律回 null */
 function plainObjectOrNull<T>(raw: unknown): T | null {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as T) : null;
@@ -254,6 +289,43 @@ function asString(raw: unknown, fallback = ''): string {
 function nonNegativeInt(raw: unknown, fallback = 0): number {
   const n = finiteNumber(raw, fallback);
   return Math.max(0, Math.round(n));
+}
+
+/** 非負有限現金守門：購買／解鎖／雇用扣款前統一兜底，確保 NaN／Infinity／字串不繞過守衛 */
+function guardCash(raw: unknown): number {
+  return Math.max(0, finiteNumber(raw, 0));
+}
+
+/** 字串陣列守門：非陣列回落空陣列，過濾非字串條目 */
+function guardStringArray(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+}
+
+/** 客人列表守門：回傳保證為陣列的 GuestState[]（未經逐欄守門；用於即時迴圈前的形態兜底） */
+function safeGuestList(raw: unknown): GuestState[] {
+  return Array.isArray(raw) ? raw : [];
+}
+
+/** 員工列表守門：回傳保證為陣列的 StaffMember[]（未經逐欄守門；用於即時迴圈前的形態兜底） */
+function safeStaffList(raw: unknown): StaffMember[] {
+  return Array.isArray(raw) ? raw : [];
+}
+
+/** 結算報告列表守門：回傳保證為陣列的 SessionReport[]（用於即時迴圈前的形態兜底） */
+function safeReportList(raw: unknown): SessionReport[] {
+  return Array.isArray(raw) ? raw : [];
+}
+
+/** 客人即時數值欄位兜底：scareCount／stuckSeconds／photoCount 等進入聚合前夾成非負有限數 */
+function safeGuestCount(raw: unknown, fallback = 0): number {
+  return Math.max(0, finiteNumber(raw, fallback));
+}
+
+/** 場館主題陣列守門：僅保留合法 VenueThemeId，其餘回落空陣列 */
+function guardVenueThemes(raw: unknown): VenueThemeId[] {
+  return guardStringArray(raw).filter((x): x is VenueThemeId =>
+    (VENUE_THEME_IDS as readonly string[]).includes(x),
+  );
 }
 
 /** 選填有限數字守門：null／undefined／非有限值回 undefined（省略該欄），字串數字可轉換 */
@@ -880,7 +952,8 @@ export function canPurchaseUpgrade(
   const def = UPGRADE_CATALOG.find((u) => u.id === upgradeId);
   if (!def) return { allowed: false, reason: '找不到升級項目' };
 
-  if (state.purchasedUpgrades.includes(upgradeId)) {
+  const owned = Array.isArray(state.purchasedUpgrades) ? state.purchasedUpgrades : [];
+  if (owned.includes(upgradeId)) {
     return { allowed: false, reason: '已完成安裝' };
   }
 
@@ -894,24 +967,27 @@ export function canPurchaseUpgrade(
     if (runStatus !== 'construction' && runStatus !== 'intermission') {
       return { allowed: false, reason: '該分館運行中，請先對本分館執行空檔停工或強制停工' };
     }
-    if (run && run.guests.some((g) => !g.exited)) {
+    const runGuests = Array.isArray(run?.guests) ? run!.guests : [];
+    if (runGuests.some((g) => !g.exited)) {
       return { allowed: false, reason: '分館內仍有遊客，請待離場後再進行改裝' };
     }
   } else {
     if (state.venueStatus !== 'construction' && state.venueStatus !== 'intermission') {
       return { allowed: false, reason: '場次運行中鎖定硬體改裝，請先停工施工' };
     }
-    if (state.guests.some((g) => !g.exited)) {
+    const venueGuests = Array.isArray(state.guests) ? state.guests : [];
+    if (venueGuests.some((g) => !g.exited)) {
       return { allowed: false, reason: '場內仍有遊客，請待離場或強制停工後再施工' };
     }
   }
 
-  if (def.isSpecial && !state.discoveredSpecials.includes(upgradeId)) {
+  const discovered = Array.isArray(state.discoveredSpecials) ? state.discoveredSpecials : [];
+  if (def.isSpecial && !discovered.includes(upgradeId)) {
     return { allowed: false, reason: '尚未透過事件或彩蛋解鎖此特殊槽位' };
   }
 
   for (const req of def.requires) {
-    if (!state.purchasedUpgrades.includes(req)) {
+    if (!owned.includes(req)) {
       const reqDef = UPGRADE_CATALOG.find((u) => u.id === req);
       return {
         allowed: false,
@@ -920,8 +996,9 @@ export function canPurchaseUpgrade(
     }
   }
 
-  if (state.cash < def.cost) {
-    return { allowed: false, reason: `資金不足（尚缺 $${def.cost - state.cash}）` };
+  const cash = finiteNumber(state.cash, 0);
+  if (cash < def.cost) {
+    return { allowed: false, reason: `資金不足（尚缺 $${def.cost - cash}）` };
   }
 
   return { allowed: true };
@@ -1436,8 +1513,8 @@ function tickExpansionVenueRun(
     const bonusRevenue = bp?.passiveRevenueBonus ?? 240;
     const maintenanceCost = 85;
     const earnedCash = Math.max(0, ticketRevenue + bonusRevenue - maintenanceCost);
-    const totalScares = nextGuests.reduce((acc, g) => acc + g.scareCount, 0);
-    const totalPhotos = nextGuests.reduce((acc, g) => acc + g.photoCount, 0);
+    const totalScares = nextGuests.reduce((acc, g) => acc + safeGuestCount(g?.scareCount, 0), 0);
+    const totalPhotos = nextGuests.reduce((acc, g) => acc + safeGuestCount(g?.photoCount, 0), 0);
     const durationSeconds = Math.max(25, Math.round(run.sessionElapsed));
     const nextStatus = run.status === 'stopping' ? 'construction' : 'intermission';
     return {
@@ -1682,9 +1759,10 @@ export function settleSession(
     metrics.balanceStatus === '剛好' ? 10 : metrics.balanceStatus === '太嚇' ? -5 : -8;
 
   // Guest telemetry aggregation
-  const totalScares = state.guests.reduce((acc, g) => acc + g.scareCount, 0);
-  const totalStuck = state.guests.reduce((acc, g) => acc + g.stuckSeconds, 0);
-  const totalPhotos = state.guests.reduce((acc, g) => acc + g.photoCount, 0);
+  const settledGuests = safeGuestList(state.guests);
+  const totalScares = settledGuests.reduce((acc, g) => acc + safeGuestCount(g?.scareCount, 0), 0);
+  const totalStuck = settledGuests.reduce((acc, g) => acc + safeGuestCount(g?.stuckSeconds, 0), 0);
+  const totalPhotos = settledGuests.reduce((acc, g) => acc + safeGuestCount(g?.photoCount, 0), 0);
 
   let satisfaction = 56;
   if (wasForcedStop) {
@@ -1714,13 +1792,13 @@ export function settleSession(
   // 1D 學生團判定：刺頭被壓制/嚇到則全團加分，否則帶頭起哄全團差評
   let partySatisfactionMod = 0;
   const partyIds = new Set(
-    state.guests.filter((g) => g.partyId).map((g) => g.partyId as string),
+    settledGuests.filter((g) => g && g.partyId).map((g) => g.partyId as string),
   );
   for (const pid of partyIds) {
-    const members = state.guests.filter((g) => g.partyId === pid);
-    const trouble = members.find((m) => m.troublemakerId);
+    const members = settledGuests.filter((g) => g && g.partyId === pid);
+    const trouble = members.find((m) => m && m.troublemakerId);
     const troublemakerScared = trouble
-      ? trouble.scareCount > 0 || trouble.action === 'fleeing' || trouble.action === 'scared'
+      ? safeGuestCount(trouble.scareCount, 0) > 0 || trouble.action === 'fleeing' || trouble.action === 'scared'
       : true;
     const verdict = studentPartyVerdict(troublemakerScared);
     partySatisfactionMod += verdict === 'satisfied' ? 3 : -5;
@@ -1732,8 +1810,8 @@ export function settleSession(
   // 1B 記者偷拍得手判定：保安跟監與廣告引流降低得手機率
   let reporterRng = nextRand(state.rngSeed);
   let reportersCaught = 0;
-  for (const g of state.guests) {
-    if (g.segment !== 'reporter' || g.exited) continue;
+  for (const g of settledGuests) {
+    if (!g || g.segment !== 'reporter' || g.exited) continue;
     const chance = reporterSnatchChance(state.securityLevel ?? 0, state.ads?.tier ?? 0);
     if (reporterRng.value < chance) {
       reportersCaught += 1;
@@ -1821,8 +1899,8 @@ export function settleSession(
     guestHighlights.push(
       `本團共 ${groupSize} 人完成動線，累計觸發有效驚嚇 ${totalScares} 次，現場拍照留念 ${totalPhotos} 次。`,
     );
-    const boldest = [...state.guests].sort((a, b) => b.boldness - a.boldness)[0];
-    const timid = [...state.guests].sort((a, b) => a.boldness - b.boldness)[0];
+    const boldest = [...settledGuests].sort((a, b) => b.boldness - a.boldness)[0];
+    const timid = [...settledGuests].sort((a, b) => a.boldness - b.boldness)[0];
     if (timid && timid.scareCount > 0) {
       guestHighlights.push(`${timid.name} 在驚嚇機關觸發時率先後退躲避，對現場壓迫感印象最深。`);
     }
@@ -1831,11 +1909,11 @@ export function settleSession(
     }
   }
 
-  const draftCash = Math.max(0, state.cash + netProfit);
+  const draftCash = Math.max(0, guardCash(state.cash) + finiteNumber(netProfit, 0));
   const draftState: GameState = {
     ...state,
     cash: draftCash,
-    totalEarned: state.totalEarned + Math.max(0, ticketRevenue + souvenirRevenue + charterRevenue),
+    totalEarned: nonNegativeInt(state.totalEarned, 0) + Math.max(0, finiteNumber(ticketRevenue, 0) + finiteNumber(souvenirRevenue, 0) + finiteNumber(charterRevenue, 0)),
     reputation: reputationAfter,
     sessionCount: nextSessionNum,
     totalGuestsServed: state.totalGuestsServed + (wasForcedStop ? 0 : groupSize),
@@ -1895,18 +1973,19 @@ export function settleSession(
   let staffSalaryCost = 0;
   let hasTech = false;
   let techRepairBoost = 0;
-  const nextStaff = (state.staff ?? []).map((m) => {
-    let stamina = m.stamina;
-    let resting = m.resting;
-    if (m.resting) {
-      stamina = Math.min(100, m.stamina + 35);
+  const nextStaff = safeStaffList(state.staff).map((m) => {
+    if (!m) return null;
+    let stamina = clampFiniteNumber(m.stamina, 0, 0, 100);
+    let resting = Boolean(m.resting);
+    if (resting) {
+      stamina = Math.min(100, stamina + 35);
     } else if (m.assignedVenue === 'hospital') {
-      staffSalaryCost += m.salaryPerSession;
+      staffSalaryCost += Math.max(0, finiteNumber(m.salaryPerSession, 0));
       if (m.role === 'technician') {
         hasTech = true;
-        if (m.skill >= 9) techRepairBoost += 8;
+        if (clampFiniteNumber(m.skill, 0, 0, 12) >= 9) techRepairBoost += 8;
       }
-      stamina = Math.max(0, m.stamina - 14);
+      stamina = Math.max(0, stamina - 14);
       resting = stamina < 15 ? true : false;
     }
     const stressInput = m.resting
@@ -1917,7 +1996,7 @@ export function settleSession(
           techStress: m.role === 'technician' ? 8 : 0,
         };
     return advanceStaffMember({ ...m, stamina, resting }, stressInput);
-  });
+  }).filter((m): m is StaffMember => m !== null);
 
   const campaignDef =
     MARKETING_CAMPAIGNS.find((c) => c.id === (state.activeCampaign ?? 'none')) ??
@@ -1964,7 +2043,7 @@ export function settleSession(
     sessionElapsed: 0,
     guests: [],
     props: createInitialPropsState(),
-    reports: [report, ...state.reports].slice(0, 15),
+    reports: [report, ...safeReportList(state.reports)].slice(0, 15),
     activeEventBanner: randomEvent ?? state.activeEventBanner,
     pendingSettlementModal: null,
   };
@@ -2315,7 +2394,7 @@ function stepAllExpansionVenues(
   let servedDelta = 0;
   let sessionDelta = 0;
   let repCurrent = state.reputation;
-  let nextReports = state.reports;
+  let nextReports = safeReportList(state.reports);
   const nextRuns: Partial<Record<Exclude<VenueThemeId, 'hospital'>, ExpansionVenueRunState>> = {
     ...(state.expansionRuns ?? {}),
   };
@@ -2383,7 +2462,7 @@ function stepAllExpansionVenues(
   }
 
   let nextDurability = state.venueDurability ?? { hospital: 100, morgue: 100, manor: 100, lab: 100, cinema: 100, subway: 100, cruise: 100, observatory: 100 };
-  let nextStaff = state.staff ?? [];
+  let nextStaff = Array.isArray(state.staff) ? state.staff : [];
   if (sessionDelta > 0) {
     const durCopy = { ...nextDurability };
     for (const theme of expThemes) {
@@ -2410,8 +2489,8 @@ function stepAllExpansionVenues(
 
   return {
     ...state,
-    cash: Math.max(0, state.cash + cashDelta),
-    totalEarned: state.totalEarned + grossRevenueDelta,
+    cash: Math.max(0, guardCash(state.cash) + finiteNumber(cashDelta, 0)),
+    totalEarned: nonNegativeInt(state.totalEarned, 0) + Math.max(0, finiteNumber(grossRevenueDelta, 0)),
     totalGuestsServed: state.totalGuestsServed + servedDelta,
     sessionCount: state.sessionCount + sessionDelta,
     reputation: repCurrent,
@@ -2593,14 +2672,14 @@ function stepSimulationSingle(
   }
 
   // Subtle pharmacy cabinet/vial oscillation when guests in pharmacy
-  const anyInPharmacy = state.guests.some((g) => !g.exited && g.currentRoom === 'pharmacy');
+  const anyInPharmacy = safeGuestList(state.guests).some((g) => !g.exited && g.currentRoom === 'pharmacy');
   if (anyInPharmacy) {
     props.pharmacyVialSlide = Math.min(1, props.pharmacyVialSlide + dt * 0.25);
     props.pharmacyCabinetOpen = 0.25 + Math.sin(state.sessionElapsed * 1.3) * 0.12;
   }
 
   // Archive tape playback progression
-  const anyInArchive = state.guests.some(
+  const anyInArchive = safeGuestList(state.guests).some(
     (g) => !g.exited && g.currentRoom === 'archive' && g.action === 'listening',
   );
   if (anyInArchive) {
@@ -2621,7 +2700,8 @@ function stepSimulationSingle(
 
   let allExited = true;
   let wrongTurnsThisTick = 0;
-  const nextGuests: GuestState[] = state.guests.map((guest, idx) => {
+  const stateGuestList = safeGuestList(state.guests);
+  const nextGuests: GuestState[] = stateGuestList.map((guest, idx) => {
     if (guest.exited) return guest;
     allExited = false;
 
@@ -2633,7 +2713,7 @@ function stepSimulationSingle(
     g.currentRoom = wp.room;
 
     // Offset each guest slightly around waypoint so they form a natural cluster without clipping doorways or walls
-    const angle = (idx / Math.max(1, state.guests.length)) * Math.PI * 2;
+    const angle = (idx / Math.max(1, stateGuestList.length)) * Math.PI * 2;
     const spread = wp.doorway
       ? 0.14
       : wp.actionHint === 'linen_scare' ||
@@ -2799,7 +2879,7 @@ function stepSimulationSingle(
           g.actionTimer = g.action === 'fleeing' ? 0.8 : 1.5;
           if (g.timid && g.action === 'fleeing') {
             // 膽小情侶受驚同步撤離
-            for (const partner of state.guests) {
+            for (const partner of stateGuestList) {
               if (partner.id !== g.id && partner.timid && !partner.exited) {
                 partner.action = 'fleeing';
                 partner.actionTimer = 0.8;
@@ -3019,7 +3099,7 @@ function stepSimulationSingle(
 /** Graceful stop: no penalty! If currently between groups, enters construction immediately. */
 export function requestGracefulStop(state: GameState): GameState {
   if (state.venueStatus === 'construction') return state;
-  if (state.venueStatus === 'intermission' || state.guests.every((g) => g.exited)) {
+  if (state.venueStatus === 'intermission' || safeGuestList(state.guests).every((g) => g.exited)) {
     return {
       ...state,
       venueStatus: 'construction',
@@ -3039,7 +3119,7 @@ export function executeForcedStop(state: GameState): { nextState: GameState; rep
   if (state.venueStatus === 'construction') {
     return { nextState: state, report: null };
   }
-  if (state.venueStatus === 'intermission' || state.guests.length === 0) {
+  if (state.venueStatus === 'intermission' || safeGuestList(state.guests).length === 0) {
     return {
       nextState: {
         ...state,
@@ -3095,10 +3175,10 @@ export function purchaseUpgrade(
     return { nextState: state, ok: false, error: check.reason };
   }
   const def = UPGRADE_CATALOG.find((u) => u.id === upgradeId)!;
-  const nextPurchased = [...state.purchasedUpgrades, upgradeId];
+  const nextPurchased = [...guardStringArray(state.purchasedUpgrades), upgradeId];
   const draft: GameState = {
     ...state,
-    cash: state.cash - def.cost,
+    cash: guardCash(state.cash) - def.cost,
     purchasedUpgrades: nextPurchased,
   };
 
@@ -3232,12 +3312,13 @@ export function hireStaff(
 ): { nextState: GameState; ok: boolean; error?: string; member?: StaffMember } {
   const def = STAFF_ROSTER_CATALOG.find((s) => s.id === staffId);
   if (!def) return { nextState: state, ok: false, error: '找不到人員資料' };
-  const existing = state.staff ?? [];
+  const existing = Array.isArray(state.staff) ? state.staff : [];
   if (existing.some((m) => m.id === staffId)) {
     return { nextState: state, ok: false, error: '該名人員已在團隊中' };
   }
-  if (state.cash < def.hireCost) {
-    return { nextState: state, ok: false, error: `資金不足（尚缺 $${def.hireCost - Math.round(state.cash)}）` };
+  const cash = guardCash(state.cash);
+  if (cash < def.hireCost) {
+    return { nextState: state, ok: false, error: `資金不足（尚缺 $${def.hireCost - Math.round(cash)}）` };
   }
   const targetVenue = (state.unlockedVenues ?? ['hospital']).includes(assignedVenue)
     ? assignedVenue
@@ -3260,7 +3341,7 @@ export function hireStaff(
   };
   const draft: GameState = {
     ...state,
-    cash: state.cash - def.hireCost,
+    cash: cash - def.hireCost,
     staff: [...existing, member],
   };
   const completedMilestones = [...draft.completedMilestones];
@@ -3320,19 +3401,19 @@ export function triggerManualScare(
   const bonus = 3.2 + Math.min(4, nextCombo * 1.1);
 
   if (venue === 'hospital') {
-    const activeGuests = state.guests.filter((g) => !g.exited);
+    const activeGuests = safeGuestList(state.guests).filter((g) => !g.exited);
     if (activeGuests.length === 0) {
       return { nextState: state, ok: false, comboCount: cs.comboCount, note: '目前館內無客團' };
     }
-    const nextGuests = state.guests.map((g) =>
+    const nextGuests = safeGuestList(state.guests).map((g) =>
       g.exited
         ? g
         : {
             ...g,
             action: 'scared' as const,
             actionTimer: Math.max(g.actionTimer, 1.3),
-            scareCount: g.scareCount + 1,
-            satisfactionContrib: g.satisfactionContrib + bonus,
+            scareCount: safeGuestCount(g.scareCount, 0) + 1,
+            satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + bonus,
           },
     );
     const nextProps: PropTriggerState = {
@@ -3368,15 +3449,15 @@ export function triggerManualScare(
   if (!run || run.guests.every((g) => g.exited)) {
     return { nextState: state, ok: false, comboCount: cs.comboCount, note: '目前分館無客團' };
   }
-  const nextGuests = run.guests.map((g) =>
+  const nextGuests = safeGuestList(run.guests).map((g) =>
     g.exited
       ? g
       : {
           ...g,
           action: 'scared' as const,
           actionTimer: Math.max(g.actionTimer, 1.2),
-          scareCount: g.scareCount + 1,
-          satisfactionContrib: g.satisfactionContrib + bonus,
+          scareCount: safeGuestCount(g.scareCount, 0) + 1,
+          satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + bonus,
         },
   );
   const nextRun: ExpansionVenueRunState = {
@@ -3423,7 +3504,7 @@ export function sendIntercomHint(
   let rescued = 0;
 
   if (venue === 'hospital') {
-    const nextGuests = state.guests.map((g) => {
+    const nextGuests = safeGuestList(state.guests).map((g) => {
       if (g.exited) return g;
       if (g.action === 'stuck' || g.action === 'solving') {
         rescued += 1;
@@ -3431,10 +3512,10 @@ export function sendIntercomHint(
           ...g,
           action: 'walking' as const,
           actionTimer: 0,
-          satisfactionContrib: g.satisfactionContrib + 4.5,
+          satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + 4.5,
         };
       }
-      return { ...g, satisfactionContrib: g.satisfactionContrib + 1.2 };
+      return { ...g, satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + 1.2 };
     });
     const note =
       rescued > 0
@@ -3460,13 +3541,13 @@ export function sendIntercomHint(
   if (!run) {
     return { nextState: state, ok: false, rescuedCount: 0, note: '目前分館無客團' };
   }
-  const nextGuests = run.guests.map((g) => {
+  const nextGuests = safeGuestList(run.guests).map((g) => {
     if (g.exited) return g;
     if (g.action === 'stuck' || g.action === 'solving') {
       rescued += 1;
-      return { ...g, action: 'walking' as const, actionTimer: 0, satisfactionContrib: g.satisfactionContrib + 4.5 };
+      return { ...g, action: 'walking' as const, actionTimer: 0, satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + 4.5 };
     }
-    return { ...g, satisfactionContrib: g.satisfactionContrib + 1.2 };
+    return { ...g, satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + 1.2 };
   });
   const note =
     rescued > 0
@@ -3498,18 +3579,18 @@ export function resolveInteractiveEvent(
   const opt = choice === 'a' ? prompt.optionA : prompt.optionB;
   const targetVenue = prompt.venueTheme;
   const curDur = state.venueDurability?.[targetVenue] ?? 100;
-  const nextDur = Math.max(10, Math.min(100, curDur + (opt.durabilityDelta ?? 0)));
+  const nextDur = Math.max(10, Math.min(100, curDur + finiteNumber(opt.durabilityDelta ?? 0, 0)));
   const nextGuests =
     opt.satisfactionBonus && targetVenue === 'hospital'
-      ? state.guests.map((g) =>
-          g.exited ? g : { ...g, satisfactionContrib: g.satisfactionContrib + opt.satisfactionBonus! },
+      ? safeGuestList(state.guests).map((g) =>
+          g.exited ? g : { ...g, satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + finiteNumber(opt.satisfactionBonus, 0) },
         )
       : state.guests;
 
   return {
     ...state,
-    cash: Math.max(0, state.cash + opt.cashDelta),
-    reputation: Math.max(0, Math.min(100, state.reputation + opt.reputationDelta)),
+    cash: Math.max(0, guardCash(state.cash) + finiteNumber(opt.cashDelta, 0)),
+    reputation: Math.max(0, Math.min(100, finiteNumber(state.reputation, 0) + finiteNumber(opt.reputationDelta, 0))),
     venueDurability: {
       ...(state.venueDurability ?? { hospital: 100, morgue: 100, manor: 100, lab: 100, cinema: 100, subway: 100, cruise: 100, observatory: 100 }),
       [targetVenue]: nextDur,
@@ -3557,18 +3638,19 @@ export function repairVenueEquipment(
     return { nextState: state, ok: false, cost: 0, error: '設備狀態良好，無須保養' };
   }
   const missing = 100 - curDur;
-  const hasTech = (state.staff ?? []).some(
+  const hasTech = (Array.isArray(state.staff) ? state.staff : []).some(
     (s) => s.role === 'technician' && !s.resting && s.assignedVenue === themeId,
   );
   const rawCost = Math.max(60, Math.round(missing * 4.5));
   const cost = hasTech ? Math.round(rawCost * 0.6) : rawCost;
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, cost, error: `資金不足（需 $${cost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       venueDurability: {
         ...(state.venueDurability ?? { hospital: 100, morgue: 100, manor: 100, lab: 100, cinema: 100, subway: 100, cruise: 100, observatory: 100 }),
         [themeId]: 100,
@@ -3600,21 +3682,23 @@ export function canUnlockExpansionVenue(
 ): { allowed: boolean; reason?: string; venue?: ExpansionVenueDef } {
   const venue = EXPANSION_BLUEPRINTS.find((v) => v.themeId === themeId);
   if (!venue) return { allowed: false, reason: '找不到對應分館藍圖' };
-  const unlocked = state.unlockedVenues ?? ['hospital'];
+  const unlocked = Array.isArray(state.unlockedVenues) ? state.unlockedVenues : ['hospital'];
   if (unlocked.includes(themeId)) {
     return { allowed: false, reason: '此折疊場域已解封營運中', venue };
   }
-  if (state.reputation < venue.requiredReputation) {
+  const rep = finiteNumber(state.reputation, 0);
+  if (rep < venue.requiredReputation) {
     return {
       allowed: false,
-      reason: `口碑未達門檻（需 ${venue.requiredReputation}，目前 ${state.reputation}）`,
+      reason: `口碑未達門檻（需 ${venue.requiredReputation}，目前 ${rep}）`,
       venue,
     };
   }
-  if (state.cash < venue.requiredCash) {
+  const cash = guardCash(state.cash);
+  if (cash < venue.requiredCash) {
     return {
       allowed: false,
-      reason: `現金資金不足（尚缺 $${(venue.requiredCash - state.cash).toLocaleString()}）`,
+      reason: `現金資金不足（尚缺 $${(venue.requiredCash - cash).toLocaleString()}）`,
       venue,
     };
   }
@@ -3631,8 +3715,8 @@ export function unlockExpansionVenue(
     return { nextState: state, ok: false, error: check.reason, venue: check.venue };
   }
   const venue = check.venue;
-  const nextUnlocked = [...(state.unlockedVenues ?? ['hospital']), themeId];
-  const nextRep = Math.min(100, state.reputation + venue.reputationBonus);
+  const nextUnlocked = [...guardVenueThemes(state.unlockedVenues), themeId];
+  const nextRep = Math.min(100, finiteNumber(state.reputation, 0) + venue.reputationBonus);
   let nextSeed = state.rngSeed;
   const nextExpansionRuns = { ...(state.expansionRuns ?? {}) };
   if (themeId !== 'hospital' && !nextExpansionRuns[themeId]) {
@@ -3645,7 +3729,7 @@ export function unlockExpansionVenue(
   const effectiveCost = Math.max(0, venue.requiredCash - clueDiscount);
   const draft: GameState = {
     ...state,
-    cash: Math.max(0, state.cash - effectiveCost),
+    cash: Math.max(0, guardCash(state.cash) - effectiveCost),
     reputation: nextRep,
     unlockedVenues: nextUnlocked,
     expansionRuns: nextExpansionRuns,
@@ -3669,6 +3753,77 @@ export function unlockExpansionVenue(
     },
     ok: true,
     venue,
+  };
+}
+
+/**
+ * 除錯／一鍵開放入口：一次性解鎖所有可解鎖內容（場館、擴館項目、各階段升級、
+ * VIP 聯票、研究圖鑑、V5/V8/V9/V15 全集等）。
+ *
+ * 守門紀律：本函式只填寫既有 state 欄位，不變更 canPurchaseUpgrade /
+ * canUnlockExpansionVenue 等判定守衛，不動購買、結算、解鎖判定邏輯；
+ * 經營數值（cash / reputation / totalEarned 等）保留原狀。解鎖結果隨既有
+ * 存檔欄位往返保存，不新增存檔欄位。
+ */
+export function unlockAllContent(state: GameState): GameState {
+  const allVenues: VenueThemeId[] = [
+    'hospital',
+    'manor',
+    'lab',
+    'morgue',
+    'cinema',
+    'subway',
+    'cruise',
+    'observatory',
+    'amusement',
+  ];
+
+  const v4Levels: Record<string, number> = {};
+  for (const facility of V4_FACILITIES) {
+    v4Levels[facility.id] = facility.maxLevel;
+  }
+
+  return {
+    ...state,
+    purchasedUpgrades: UPGRADE_CATALOG.map((u) => u.id),
+    unlockedVenues: allVenues,
+    researchedMerch: MERCH_CATALOG.map((m) => m.id),
+    researchedTechs: TECH_RESEARCH_CATALOG.map((t) => t.id),
+    safetyStationOwned: true,
+    membershipProgramOwned: true,
+    curbsideServiceOwned: true,
+    signboardLevel: 3,
+    powerGrid: { ...state.powerGrid, backupGeneratorOwned: true, upgradeLevel: 3 },
+    multiplexVipPassLevel: 3,
+    usherEscortLevel: 3,
+    securityLevel: 3,
+    v3: {
+      ...state.v3,
+      vipFastPassOwned: true,
+      shuttleBusOwned: true,
+      streetPhotoSpotOwned: true,
+      prOfficeOwned: true,
+      subscriptionBoxOwned: true,
+      photoStudioLevel: 3,
+      breakroomLevel: 3,
+      costumeLevel: 3,
+      streetPartnerLevel: 3,
+    },
+    v4: {
+      ...state.v4,
+      levels: v4Levels,
+      bondIssued: true,
+      legendBadges: V4_LEGEND_BADGES.map((b) => b.id),
+    },
+    v5: {
+      ...state.v5,
+      ownedUpgrades: V5_UPGRADES.map((u) => u.id),
+      activePolicies: V5_POLICIES.map((p) => p.id),
+      unlockedRelics: V5_RELICS.map((r) => r.id),
+    },
+    v8: { ...state.v8, ownedIds: V8_UPGRADES.map((u) => u.id) },
+    v9: { ...state.v9, ownedTalentIds: V9_TALENTS.map((t) => t.id) },
+    v15: { ...state.v15, ownedIds: V15_ITEMS.map((i) => i.id) },
   };
 }
 
@@ -3749,12 +3904,14 @@ export function loadFromSlot(
         ? st.activeVenue
         : 'hospital';
     const seed = finiteNumber(st.rngSeed, 20261129);
+    const base = createInitialGameState(seed);
     const { runs: expansionRuns, nextSeed } = normalizeExpansionRuns(
       st.expansionRuns,
       unlockedVenues,
       seed,
     );
     return {
+      ...base,
       ...st,
       cash: finiteNumber(st.cash, 0),
       reputation: finiteNumber(st.reputation, 0),
@@ -3779,7 +3936,7 @@ export function loadFromSlot(
         observatory: clampFiniteNumber(st.venueTicketPrices?.observatory, 650, 1, 9999),
         amusement: clampFiniteNumber(st.venueTicketPrices?.amusement, 480, 1, 9999),
       },
-      comboPassEnabled: Boolean(st.comboPassEnabled),
+      comboPassEnabled: guardBool(st.comboPassEnabled),
       unlockedVenues,
       activeVenue,
       expansionRuns,
@@ -3802,17 +3959,17 @@ export function loadFromSlot(
       unlockedAchievements: Array.isArray(st.unlockedAchievements) ? st.unlockedAchievements : [],
       activeContract: normalizeContract(st.activeContract),
       completedContracts: Array.isArray(st.completedContracts) ? st.completedContracts : [],
-      nightmareMode: Boolean(st.nightmareMode),
-      autoRepairEnabled: Boolean(st.autoRepairEnabled),
-      vipInspectionActive: Boolean(st.vipInspectionActive),
+      nightmareMode: guardBool(st.nightmareMode),
+      autoRepairEnabled: guardBool(st.autoRepairEnabled),
+      vipInspectionActive: guardBool(st.vipInspectionActive),
       weather: pickEnum(WEATHER_IDS, st.weather, 'clear'),
       activeCampaign: pickEnum(CAMPAIGN_IDS, st.activeCampaign, 'none'),
       powerGrid: {
         capacityKw: Math.max(0, finiteNumber(st.powerGrid?.capacityKw, 80)),
-        backupGeneratorOwned: Boolean(st.powerGrid?.backupGeneratorOwned),
+        backupGeneratorOwned: guardBool(st.powerGrid?.backupGeneratorOwned),
         upgradeLevel: Math.max(0, Math.round(finiteNumber(st.powerGrid?.upgradeLevel, 0))),
       },
-      safetyStationOwned: Boolean(st.safetyStationOwned),
+      safetyStationOwned: guardBool(st.safetyStationOwned),
       securityLevel: clampFiniteNumber(st.securityLevel, 0, 0, 3),
       activeLoan: normalizeLoan(st.activeLoan),
       seasonalTheme: pickEnum(SEASONAL_THEME_IDS, st.seasonalTheme, 'none'),
@@ -3821,9 +3978,9 @@ export function loadFromSlot(
       scareScript: pickEnum(SCARE_SCRIPT_IDS, st.scareScript, 'balanced'),
       researchedTechs: Array.isArray(st.researchedTechs) ? st.researchedTechs : [],
       signboardLevel: clampFiniteNumber(st.signboardLevel, 0, 0, 3),
-      curbsideServiceOwned: Boolean(st.curbsideServiceOwned),
+      curbsideServiceOwned: guardBool(st.curbsideServiceOwned),
       nightHour: clampFiniteNumber(st.nightHour, 19, 19, 26),
-      membershipProgramOwned: Boolean(st.membershipProgramOwned),
+      membershipProgramOwned: guardBool(st.membershipProgramOwned),
       loyaltyMembers: Math.max(0, Math.round(finiteNumber(st.loyaltyMembers, 0))),
       insurancePlan: pickEnum(INSURANCE_PLAN_IDS, st.insurancePlan, 'none'),
       festivalCooldown: Math.max(0, Math.round(finiteNumber(st.festivalCooldown, 0))),
@@ -3840,19 +3997,23 @@ export function loadFromSlot(
       escortSprintTimer: Math.max(0, finiteNumber(st.escortSprintTimer, 0)),
       escortSprintCooldown: Math.max(0, finiteNumber(st.escortSprintCooldown, 0)),
       wingFocus: pickEnum(WING_FOCUS_IDS, st.wingFocus, 'all'),
-      autoInvestAllEnabled: Boolean(st.autoInvestAllEnabled),
+      autoInvestAllEnabled: guardBool(st.autoInvestAllEnabled),
       multiplexVipPassLevel: Math.max(0, Math.min(3, Math.round(finiteNumber(st.multiplexVipPassLevel, 0)))) as 0 | 1 | 2 | 3,
       vipPassConversions: nonNegativeInt(st.vipPassConversions, 0),
       ...normalizeV16Fields(st),
-      slotConfigs: st.slotConfigs && typeof st.slotConfigs === 'object' ? { ...st.slotConfigs } : {},
+      slotConfigs: normalizeSlotConfigs(st.slotConfigs),
       activeIncidents: normalizeIncidentList(st.activeIncidents),
       subwayCluesFound: clampFiniteNumber(st.subwayCluesFound, 0, 0, 3),
-      autoAssistEnabled: Boolean(st.autoAssistEnabled),
-      speedMultiplier: ([1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024].includes(st.speedMultiplier) ? st.speedMultiplier : 1) as SpeedMultiplier,
+      autoAssistEnabled: guardBool(st.autoAssistEnabled),
+      speedMultiplier: ([1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024].includes(Number(st.speedMultiplier)) ? Number(st.speedMultiplier) : 1) as SpeedMultiplier,
       rngSeed: nextSeed,
       props: normalizeProps(st.props),
       sessionElapsed: Math.max(0, finiteNumber(st.sessionElapsed, 0)),
       intermissionTimer: Math.max(0, finiteNumber(st.intermissionTimer, 0)),
+      currentGroupType:
+        typeof st.currentGroupType === 'string' && st.currentGroupType
+          ? st.currentGroupType
+          : base.currentGroupType,
       pendingSettlementModal: null,
     };
   } catch {
@@ -4047,8 +4208,8 @@ export function importSaveJson(
   try {
     const parsed = JSON.parse(rawJson) as { state?: Partial<GameState> };
     const st = parsed?.state;
-    const cashValid = typeof st?.cash === 'number' && Number.isFinite(st.cash);
-    const repValid = typeof st?.reputation === 'number' && Number.isFinite(st.reputation);
+    const cashValid = finiteConvertible(st?.cash);
+    const repValid = finiteConvertible(st?.reputation);
     if (!st || !cashValid || !repValid) {
       return { ok: false, error: '存檔格式無效，缺少必要欄位' };
     }
@@ -4105,7 +4266,7 @@ export function importSaveJson(
         observatory: clampFiniteNumber(st.venueDurability?.observatory, 100, 0, 100),
         amusement: clampFiniteNumber(st.venueDurability?.amusement, 100, 0, 100),
       },
-      comboPassEnabled: Boolean(st.comboPassEnabled),
+      comboPassEnabled: guardBool(st.comboPassEnabled),
       staff: normalizeStaffList(st.staff),
       socialReviews: normalizeReviewList(st.socialReviews),
       unlockedAchievements: Array.isArray(st.unlockedAchievements) ? st.unlockedAchievements : [],
@@ -4113,17 +4274,17 @@ export function importSaveJson(
       activeContract: normalizeContract(st.activeContract),
       pendingDecisionEvent: normalizePrompt(st.pendingDecisionEvent),
       activeEventBanner: normalizeBanner(st.activeEventBanner),
-      nightmareMode: Boolean(st.nightmareMode),
-      autoRepairEnabled: Boolean(st.autoRepairEnabled),
-      vipInspectionActive: Boolean(st.vipInspectionActive),
+      nightmareMode: guardBool(st.nightmareMode),
+      autoRepairEnabled: guardBool(st.autoRepairEnabled),
+      vipInspectionActive: guardBool(st.vipInspectionActive),
       weather: pickEnum(WEATHER_IDS, st.weather, 'clear'),
       activeCampaign: pickEnum(CAMPAIGN_IDS, st.activeCampaign, 'none'),
       powerGrid: {
         capacityKw: Math.max(0, finiteNumber(st.powerGrid?.capacityKw, 80)),
-        backupGeneratorOwned: Boolean(st.powerGrid?.backupGeneratorOwned),
+        backupGeneratorOwned: guardBool(st.powerGrid?.backupGeneratorOwned),
         upgradeLevel: Math.max(0, Math.round(finiteNumber(st.powerGrid?.upgradeLevel, 0))),
       },
-      safetyStationOwned: Boolean(st.safetyStationOwned),
+      safetyStationOwned: guardBool(st.safetyStationOwned),
       securityLevel: clampFiniteNumber(st.securityLevel, 0, 0, 3),
       activeLoan: normalizeLoan(st.activeLoan),
       seasonalTheme: pickEnum(SEASONAL_THEME_IDS, st.seasonalTheme, 'none'),
@@ -4132,9 +4293,9 @@ export function importSaveJson(
       scareScript: pickEnum(SCARE_SCRIPT_IDS, st.scareScript, 'balanced'),
       researchedTechs: Array.isArray(st.researchedTechs) ? st.researchedTechs : [],
       signboardLevel: clampFiniteNumber(st.signboardLevel, 0, 0, 3),
-      curbsideServiceOwned: Boolean(st.curbsideServiceOwned),
+      curbsideServiceOwned: guardBool(st.curbsideServiceOwned),
       nightHour: clampFiniteNumber(st.nightHour, 19, 19, 26),
-      membershipProgramOwned: Boolean(st.membershipProgramOwned),
+      membershipProgramOwned: guardBool(st.membershipProgramOwned),
       loyaltyMembers: Math.max(0, Math.round(finiteNumber(st.loyaltyMembers, 0))),
       insurancePlan: pickEnum(INSURANCE_PLAN_IDS, st.insurancePlan, 'none'),
       festivalCooldown: Math.max(0, Math.round(finiteNumber(st.festivalCooldown, 0))),
@@ -4151,20 +4312,24 @@ export function importSaveJson(
       escortSprintTimer: Math.max(0, finiteNumber(st.escortSprintTimer, 0)),
       escortSprintCooldown: Math.max(0, finiteNumber(st.escortSprintCooldown, 0)),
       wingFocus: pickEnum(WING_FOCUS_IDS, st.wingFocus, 'all'),
-      autoInvestAllEnabled: Boolean(st.autoInvestAllEnabled),
+      autoInvestAllEnabled: guardBool(st.autoInvestAllEnabled),
       multiplexVipPassLevel: Math.max(0, Math.min(3, Math.round(finiteNumber(st.multiplexVipPassLevel, 0)))) as 0 | 1 | 2 | 3,
       vipPassConversions: nonNegativeInt(st.vipPassConversions, 0),
       ...normalizeV16Fields(st),
-      slotConfigs: st.slotConfigs && typeof st.slotConfigs === 'object' ? { ...st.slotConfigs } : {},
+      slotConfigs: normalizeSlotConfigs(st.slotConfigs),
       activeIncidents: normalizeIncidentList(st.activeIncidents),
       subwayCluesFound: clampFiniteNumber(st.subwayCluesFound, 0, 0, 3),
-      autoAssistEnabled: Boolean(st.autoAssistEnabled),
+      autoAssistEnabled: guardBool(st.autoAssistEnabled),
       speedMultiplier: ([1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024].includes(Number(st.speedMultiplier)) ? Number(st.speedMultiplier) : 1) as SpeedMultiplier,
       rngSeed: nextSeed,
       props: normalizeProps(st.props),
       consoleState: normalizeConsoleState(st.consoleState),
       sessionElapsed: Math.max(0, finiteNumber(st.sessionElapsed, 0)),
       intermissionTimer: Math.max(0, finiteNumber(st.intermissionTimer, 0)),
+      currentGroupType:
+        typeof st.currentGroupType === 'string' && st.currentGroupType
+          ? st.currentGroupType
+          : base.currentGroupType,
       pendingSettlementModal: null,
     };
     return { ok: true, state: migrated };
@@ -4180,16 +4345,17 @@ export function trainStaffMember(
   state: GameState,
   staffId: string,
 ): { nextState: GameState; ok: boolean; cost: number; error?: string } {
-  const member = (state.staff ?? []).find((m) => m.id === staffId);
+  const member = (Array.isArray(state.staff) ? state.staff : []).find((m) => m.id === staffId);
   if (!member) return { nextState: state, ok: false, cost: 0, error: '找不到該名人員' };
   if (member.skill >= 12) {
     return { nextState: state, ok: false, cost: 0, error: '已達最高技能等級 Lv.12' };
   }
   const cost = 260 + (member.skill - 6) * 110;
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, cost, error: `資金不足（需 $${cost}）` };
   }
-  const nextStaff = (state.staff ?? []).map((m) =>
+  const nextStaff = (Array.isArray(state.staff) ? state.staff : []).map((m) =>
     m.id === staffId
       ? { ...m, skill: m.skill + 1, stamina: Math.min(100, m.stamina + 15) }
       : m,
@@ -4197,7 +4363,7 @@ export function trainStaffMember(
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       staff: nextStaff,
     },
     ok: true,
@@ -4249,13 +4415,14 @@ export function upgradePowerGrid(
     return { nextState: state, ok: false, cost: 0, error: '配電容量已達最高等級 Lv.3' };
   }
   const cost = 550 + pg.upgradeLevel * 450;
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, cost, error: `資金不足（需 $${cost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       powerGrid: {
         ...pg,
         capacityKw: pg.capacityKw + 45,
@@ -4275,13 +4442,14 @@ export function buyBackupGenerator(
     return { nextState: state, ok: false, error: '已安裝柴油備用發電機' };
   }
   const cost = 980;
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       powerGrid: { ...pg, backupGeneratorOwned: true },
     },
     ok: true,
@@ -4295,13 +4463,14 @@ export function buySafetyStation(
     return { nextState: state, ok: false, error: '已建置場外醫護急救站' };
   }
   const cost = 820;
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       safetyStationOwned: true,
     },
     ok: true,
@@ -4311,18 +4480,19 @@ export function buySafetyStation(
 export function upgradeSecurityLevel(
   state: GameState,
 ): { nextState: GameState; ok: boolean; cost: number; error?: string } {
-  const lv = state.securityLevel ?? 0;
+  const lv = clampFiniteNumber(state.securityLevel, 0, 0, 3);
   if (lv >= 3) {
     return { nextState: state, ok: false, cost: 0, error: '安全監控與疏散演練已達滿級 Lv.3' };
   }
   const cost = 480 + lv * 380;
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, cost, error: `資金不足（需 $${cost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       securityLevel: lv + 1,
     },
     ok: true,
@@ -4339,14 +4509,14 @@ export function takeBusinessLoan(
   }
   const offer = LOAN_OFFERS.find((o) => o.id === offerId);
   if (!offer) return { nextState: state, ok: false, error: '找不到貸款方案' };
-  if (state.reputation < offer.reputationReq) {
+  if (finiteNumber(state.reputation, 0) < offer.reputationReq) {
     return { nextState: state, ok: false, error: `需達口碑 ${offer.reputationReq} 方可申請` };
   }
   const perSessionPayment = Math.round(offer.totalRepayment / offer.sessions);
   return {
     nextState: {
       ...state,
-      cash: state.cash + offer.principal,
+      cash: guardCash(state.cash) + Math.max(0, finiteNumber(offer.principal, 0)),
       activeLoan: {
         offerId: offer.id,
         name: offer.name,
@@ -4365,14 +4535,15 @@ export function repayLoanEarly(
   const loan = state.activeLoan;
   if (!loan) return { nextState: state, ok: false, paid: 0, error: '目前無進行中貸款' };
   // 5% early payoff interest discount
-  const payoff = Math.round(loan.remainingBalance * 0.95);
-  if (state.cash < payoff) {
+  const payoff = Math.round(Math.max(0, finiteNumber(loan.remainingBalance, 0)) * 0.95);
+  const cash = guardCash(state.cash);
+  if (cash < payoff) {
     return { nextState: state, ok: false, paid: payoff, error: `資金不足（提前清償需 $${payoff}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - payoff,
+      cash: cash - payoff,
       activeLoan: null,
     },
     ok: true,
@@ -4387,13 +4558,14 @@ export function setSeasonalTheme(
   const def = SEASONAL_THEMES.find((t) => t.id === themeId);
   if (!def) return { nextState: state, ok: false, error: '找不到季慶佈置' };
   if (state.seasonalTheme === themeId) return { nextState: state, ok: true };
-  if (state.cash < def.setupCost) {
+  const cash = guardCash(state.cash);
+  if (cash < def.setupCost) {
     return { nextState: state, ok: false, error: `資金不足（佈置費 $${def.setupCost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - def.setupCost,
+      cash: cash - def.setupCost,
       seasonalTheme: themeId,
     },
     ok: true,
@@ -4406,17 +4578,19 @@ export function researchMerchItem(
 ): { nextState: GameState; ok: boolean; error?: string } {
   const def = MERCH_CATALOG.find((m) => m.id === merchId);
   if (!def) return { nextState: state, ok: false, error: '找不到商品研發項目' };
-  if ((state.researchedMerch ?? []).includes(merchId)) {
+  const researchedMerch = guardStringArray(state.researchedMerch);
+  if (researchedMerch.includes(merchId)) {
     return { nextState: state, ok: false, error: '該商品已上架販售' };
   }
-  if (state.cash < def.researchCost) {
+  const cash = guardCash(state.cash);
+  if (cash < def.researchCost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${def.researchCost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - def.researchCost,
-      researchedMerch: [...(state.researchedMerch ?? []), merchId],
+      cash: cash - def.researchCost,
+      researchedMerch: [...researchedMerch, merchId],
     },
     ok: true,
   };
@@ -4435,17 +4609,19 @@ export function researchTech(
 ): { nextState: GameState; ok: boolean; error?: string } {
   const def = TECH_RESEARCH_CATALOG.find((t) => t.id === techId);
   if (!def) return { nextState: state, ok: false, error: '找不到研發項目' };
-  if ((state.researchedTechs ?? []).includes(techId)) {
+  const researchedTechs = guardStringArray(state.researchedTechs);
+  if (researchedTechs.includes(techId)) {
     return { nextState: state, ok: false, error: '該項科技已研發完成' };
   }
-  if (state.cash < def.cost) {
+  const cash = guardCash(state.cash);
+  if (cash < def.cost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${def.cost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - def.cost,
-      researchedTechs: [...(state.researchedTechs ?? []), techId],
+      cash: cash - def.cost,
+      researchedTechs: [...researchedTechs, techId],
     },
     ok: true,
   };
@@ -4476,18 +4652,19 @@ export function computeSessionDiagnostics(
 export function upgradeSignboard(
   state: GameState,
 ): { nextState: GameState; ok: boolean; cost: number; error?: string } {
-  const lv = state.signboardLevel ?? 0;
+  const lv = clampFiniteNumber(state.signboardLevel, 0, 0, 3);
   if (lv >= 3) {
     return { nextState: state, ok: false, cost: 0, error: '臨街霓虹招牌已達最高等級 Lv.3' };
   }
   const cost = 420 + lv * 360;
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, cost, error: `資金不足（需 $${cost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       signboardLevel: lv + 1,
     },
     ok: true,
@@ -4502,13 +4679,14 @@ export function buyCurbsideService(
     return { nextState: state, ok: false, error: '已啟用門前雨天迎賓服務' };
   }
   const cost = 540;
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       curbsideServiceOwned: true,
     },
     ok: true,
@@ -4523,17 +4701,17 @@ export function getSmartAdvisorTip(state: GameState): {
   if (pLoad.overloaded && !state.powerGrid?.backupGeneratorOwned) {
     return { level: 'warn', text: '配電負載超標！建議前往「帝國策略」擴充配電容量或安裝備用發電機。' };
   }
-  const lowDurVenue = (state.unlockedVenues ?? ['hospital']).find(
+  const lowDurVenue = guardVenueThemes(state.unlockedVenues).find(
     (v) => (state.venueDurability?.[v] ?? 100) < 55,
   );
   if (lowDurVenue) {
     return { level: 'warn', text: '偵測到分館設備耐久低於 55%，建議立即保養或開啟「自動預防保養」。' };
   }
-  const metrics = computeVenueMetrics(state.purchasedUpgrades, state.activeVenue ?? 'hospital');
+  const metrics = computeVenueMetrics(guardStringArray(state.purchasedUpgrades), state.activeVenue ?? 'hospital');
   if (metrics.balanceStatus === '太卡') {
     return { level: 'info', text: '目前場館偏「太卡」，建議停工安裝「解謎與引導類」升級以拉升滿意度。' };
   }
-  if ((state.staff?.length ?? 0) === 0 && state.cash >= 700) {
+  if ((Array.isArray(state.staff) ? state.staff.length : 0) === 0 && guardCash(state.cash) >= 700) {
     return { level: 'info', text: '資金充裕！建議前往「人員與行銷」招募首位驚嚇演員或技師。' };
   }
   if (!state.activeContract) {
@@ -4556,15 +4734,16 @@ export function buyMembershipProgram(
     return { nextState: state, ok: false, error: '已成立驚魂夜行會員制' };
   }
   const cost = 750;
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       membershipProgramOwned: true,
-      loyaltyMembers: Math.max(10, state.loyaltyMembers ?? 0),
+      loyaltyMembers: Math.max(10, nonNegativeInt(state.loyaltyMembers, 0)),
     },
     ok: true,
   };
@@ -4583,7 +4762,7 @@ export function repairAllVenues(
   let cur = state;
   let repairedCount = 0;
   let totalCost = 0;
-  for (const v of cur.unlockedVenues ?? ['hospital']) {
+  for (const v of guardVenueThemes(cur.unlockedVenues).length > 0 ? guardVenueThemes(cur.unlockedVenues) : (['hospital'] as VenueThemeId[])) {
     const res = repairVenueEquipment(cur, v);
     if (res.ok) {
       cur = res.nextState;
@@ -4597,14 +4776,14 @@ export function repairAllVenues(
 export function setAllStaffDuty(state: GameState, resting: boolean): GameState {
   return {
     ...state,
-    staff: (state.staff ?? []).map((m) => ({ ...m, resting })),
+    staff: (Array.isArray(state.staff) ? state.staff : []).map((m) => ({ ...m, resting })),
   };
 }
 
 // === v2.4 Special Festivals, Staff Synergy & Fleet-Wide Venue Operations ===
 
 export function hasVenueStaffSynergy(state: GameState, themeId: VenueThemeId): boolean {
-  const active = (state.staff ?? []).filter((m) => !m.resting && m.assignedVenue === themeId);
+  const active = (Array.isArray(state.staff) ? state.staff : []).filter((m) => !m.resting && m.assignedVenue === themeId);
   return active.some((m) => m.role === 'actor') && active.some((m) => m.role === 'technician');
 }
 
@@ -4612,22 +4791,23 @@ export function launchSpecialFestival(
   state: GameState,
   festivalId: FestivalId,
 ): { nextState: GameState; ok: boolean; error?: string } {
-  if ((state.festivalCooldown ?? 0) > 0) {
+  if (nonNegativeInt(state.festivalCooldown, 0) > 0) {
     return {
       nextState: state,
       ok: false,
-      error: `活動籌備冷卻中（尚餘 ${state.festivalCooldown} 場）`,
+      error: `活動籌備冷卻中（尚餘 ${nonNegativeInt(state.festivalCooldown, 0)} 場）`,
     };
   }
   if (festivalId === 'urban_premiere') {
     const cost = 900;
-    if (state.cash < cost) return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
+    const cash = guardCash(state.cash);
+    if (cash < cost) return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
     return {
       nextState: {
         ...state,
-        cash: state.cash - cost,
-        reputation: Math.min(100, state.reputation + 8),
-        loyaltyMembers: (state.loyaltyMembers ?? 0) + 12,
+        cash: cash - cost,
+        reputation: Math.min(100, finiteNumber(state.reputation, 0) + 8),
+        loyaltyMembers: nonNegativeInt(state.loyaltyMembers, 0) + 12,
         weather: 'blood_moon',
         festivalCooldown: 5,
         activeEventBanner: {
@@ -4644,13 +4824,14 @@ export function launchSpecialFestival(
   }
 
   const cost = 600;
-  if (state.cash < cost) return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
+  const cash = guardCash(state.cash);
+  if (cash < cost) return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost + 1450,
-      totalEarned: state.totalEarned + 1450,
-      reputation: Math.min(100, state.reputation + 4),
+      cash: cash - cost + 1450,
+      totalEarned: nonNegativeInt(state.totalEarned, 0) + 1450,
+      reputation: Math.min(100, finiteNumber(state.reputation, 0) + 4),
       festivalCooldown: 5,
       activeEventBanner: {
         id: `fest_campus_${state.sessionCount}`,
@@ -4691,24 +4872,25 @@ export function openFranchiseBranch(
   state: GameState,
 ): { nextState: GameState; ok: boolean; cost: number; error?: string } {
   const brand = computeBrandStarRating(state);
-  if (brand.stars < 4 || state.reputation < 82) {
+  if (brand.stars < 4 || finiteNumber(state.reputation, 0) < 82) {
     return {
       nextState: state,
       ok: false,
-      cost: getNextFranchiseCost(state.franchiseCount ?? 0),
+      cost: getNextFranchiseCost(nonNegativeInt(state.franchiseCount, 0)),
       error: '需達品牌 4 星且口碑 82 以上方可開放特許加盟分店',
     };
   }
-  const cur = state.franchiseCount ?? 0;
+  const cur = nonNegativeInt(state.franchiseCount, 0);
   const cost = getNextFranchiseCost(cur);
-  if (state.cash < cost) {
+  const cash = guardCash(state.cash);
+  if (cash < cost) {
     return { nextState: state, ok: false, cost, error: `資金不足（需 $${cost.toLocaleString()}）` };
   }
   const nextCount = cur + 1;
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       franchiseCount: nextCount,
       activeEventBanner: {
         id: `franchise_${nextCount}_${state.sessionCount}`,
@@ -4739,7 +4921,7 @@ export function trainAllStaffOnce(
   let cur = state;
   let trainedCount = 0;
   let totalCost = 0;
-  for (const m of cur.staff ?? []) {
+  for (const m of Array.isArray(cur.staff) ? cur.staff : []) {
     const res = trainStaffMember(cur, m.id);
     if (res.ok) {
       cur = res.nextState;
@@ -4755,7 +4937,7 @@ export function trainAllStaffOnce(
 function tickStaffAndIncidents(state: GameState, dt: number): GameState {
   const isRain = state.weather === 'rain' || state.weather === 'storm';
   let guestsUpdated = false;
-  const nextGuests = state.guests.map((g) => {
+  const nextGuests = (Array.isArray(state.guests) ? state.guests : []).map((g) => {
     const shouldUmbrella = !g.exited && isRain && g.z > 25.3;
     if (Boolean(g.carryingUmbrella) !== shouldUmbrella) {
       guestsUpdated = true;
@@ -4765,8 +4947,8 @@ function tickStaffAndIncidents(state: GameState, dt: number): GameState {
   });
 
   // #05: Tick active incidents & auto-spawn broken rig if durability < 35%
-  let incidents = [...(state.activeIncidents ?? [])];
-  for (const v of state.unlockedVenues ?? ['hospital']) {
+  let incidents = Array.isArray(state.activeIncidents) ? [...state.activeIncidents] : [];
+  for (const v of guardVenueThemes(state.unlockedVenues).length > 0 ? guardVenueThemes(state.unlockedVenues) : (['hospital'] as VenueThemeId[])) {
     const dur = state.venueDurability?.[v] ?? 100;
     if (dur < 35 && !incidents.some((inc) => inc.venueTheme === v && inc.kind === 'broken_rig')) {
       const spot = INTERACTIVE_PROP_HOTSPOTS.find((h) => h.venueTheme === v);
@@ -4786,16 +4968,17 @@ function tickStaffAndIncidents(state: GameState, dt: number): GameState {
   }
 
   let nextDurability = state.venueDurability;
-  const nextStaff = (state.staff ?? []).map((member, idx) => {
+  const nextStaff: StaffMember[] = safeStaffList(state.staff).map((member, idx): StaffMember | null => {
+    if (!member) return null;
     if (member.resting) {
-      return { ...member, aiState: 'resting' as const, cooldown: Math.max(0, member.cooldown - dt) };
+      return { ...member, aiState: 'resting' as const, cooldown: Math.max(0, finiteNumber(member.cooldown, 0)) };
     }
     const spots = AMBUSH_SPOTS[member.assignedVenue] ?? AMBUSH_SPOTS.hospital;
     const home = spots[idx % spots.length];
-    let x = member.x ?? home.x;
-    let z = member.z ?? home.z;
+    let x = typeof member.x === 'number' && Number.isFinite(member.x) ? member.x : home.x;
+    let z = typeof member.z === 'number' && Number.isFinite(member.z) ? member.z : home.z;
     let aiState = member.aiState ?? 'ambushing';
-    let cd = Math.max(0, member.cooldown - dt);
+    let cd = Math.max(0, finiteNumber(member.cooldown, 0));
 
     // #05 Technician runs toward broken incident in their assigned venue and repairs it!
     if (member.role === 'technician') {
@@ -4830,14 +5013,14 @@ function tickStaffAndIncidents(state: GameState, dt: number): GameState {
       const venueGuests =
         member.assignedVenue === 'hospital'
           ? nextGuests
-          : (state.expansionRuns?.[member.assignedVenue]?.guests ?? []);
+          : safeGuestList(state.expansionRuns?.[member.assignedVenue]?.guests);
       const near = venueGuests.find(
-        (g) => !g.exited && Math.hypot(g.x - x, g.z - z) < 2.6,
+        (g) => g && !g.exited && Math.hypot(finiteNumber(g.x, 0) - x, finiteNumber(g.z, 0) - z) < 2.6,
       );
-      if (near && cd <= 0 && member.stamina >= 15) {
+      if (near && cd <= 0 && clampFiniteNumber(member.stamina, 0, 0, 100) >= 15) {
         aiState = 'striking';
         cd = 9.0;
-        const nextStam = Math.max(0, member.stamina - 7);
+        const nextStam = Math.max(0, clampFiniteNumber(member.stamina, 0, 0, 100) - 7);
         return {
           ...member,
           x: x + (near.x - x) * 0.35,
@@ -4863,9 +5046,9 @@ function tickStaffAndIncidents(state: GameState, dt: number): GameState {
     }
 
     return { ...member, x, z, aiState, cooldown: cd };
-  });
+  }).filter((m): m is StaffMember => m !== null);
 
-  if (!guestsUpdated && incidents.length === (state.activeIncidents?.length ?? 0) && (state.staff?.length ?? 0) === 0) {
+  if (!guestsUpdated && incidents.length === (state.activeIncidents?.length ?? 0) && safeStaffList(state.staff).length === 0) {
     return state;
   }
   return {
@@ -4894,8 +5077,8 @@ export function triggerSpecificProp(
 
   const venueGuests =
     venueTheme === 'hospital'
-      ? state.guests.filter((g) => !g.exited)
-      : (state.expansionRuns?.[venueTheme]?.guests.filter((g) => !g.exited) ?? []);
+      ? safeGuestList(state.guests).filter((g) => !g.exited)
+      : safeGuestList(state.expansionRuns?.[venueTheme]?.guests);
 
   let minDist = Infinity;
   for (const g of venueGuests) {
@@ -4924,9 +5107,9 @@ export function triggerSpecificProp(
   };
 
   if (venueTheme === 'hospital') {
-    const nextGuests = state.guests.map((g) =>
-      !g.exited && Math.hypot(g.x - spot.x, g.z - spot.z) < 4.5
-        ? { ...g, action: 'scared' as const, actionTimer: Math.max(g.actionTimer, 1.3), scareCount: g.scareCount + 1, satisfactionContrib: g.satisfactionContrib + satGain }
+    const nextGuests = safeGuestList(state.guests).map((g) =>
+      !g.exited && Math.hypot(finiteNumber(g.x, 0) - spot.x, finiteNumber(g.z, 0) - spot.z) < 4.5
+        ? { ...g, action: 'scared' as const, actionTimer: Math.max(g.actionTimer, 1.3), scareCount: safeGuestCount(g.scareCount, 0) + 1, satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + satGain }
         : g,
     );
     const nextProps = { ...state.props };
@@ -4944,9 +5127,9 @@ export function triggerSpecificProp(
 
   const run = state.expansionRuns?.[venueTheme];
   if (!run) return { nextState: { ...state, consoleState: nextConsole }, ok: true, rating: 'miss', note };
-  const nextExpGuests = run.guests.map((g) =>
-    !g.exited && Math.hypot(g.x - spot.x, g.z - spot.z) < 4.5
-      ? { ...g, action: 'scared' as const, actionTimer: Math.max(g.actionTimer, 1.2), scareCount: g.scareCount + 1, satisfactionContrib: g.satisfactionContrib + satGain }
+  const nextExpGuests = safeGuestList(run.guests).map((g) =>
+    !g.exited && Math.hypot(finiteNumber(g.x, 0) - spot.x, finiteNumber(g.z, 0) - spot.z) < 4.5
+      ? { ...g, action: 'scared' as const, actionTimer: Math.max(g.actionTimer, 1.2), scareCount: safeGuestCount(g.scareCount, 0) + 1, satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + satGain }
       : g,
   );
   return {
@@ -4973,17 +5156,17 @@ export function forceStaffStrike(
   state: GameState,
   staffId: string,
 ): { nextState: GameState; ok: boolean; error?: string } {
-  const actor = (state.staff ?? []).find((m) => m.id === staffId && m.role === 'actor');
+  const actor = safeStaffList(state.staff).find((m) => m && m.id === staffId && m.role === 'actor');
   if (!actor) return { nextState: state, ok: false, error: '找不到指定驚嚇演員' };
-  if (actor.resting || actor.stamina < 15) return { nextState: state, ok: false, error: '演員休息中或體力不足' };
-  const nextStaff = (state.staff ?? []).map((m) =>
+  if (actor.resting || clampFiniteNumber(actor.stamina, 0, 0, 100) < 15) return { nextState: state, ok: false, error: '演員休息中或體力不足' };
+  const nextStaff = safeStaffList(state.staff).map((m) =>
     m.id === staffId
-      ? { ...m, aiState: 'striking' as const, stamina: Math.max(0, m.stamina - 8), cooldown: 8 }
+      ? { ...m, aiState: 'striking' as const, stamina: Math.max(0, clampFiniteNumber(m.stamina, 0, 0, 100) - 8), cooldown: 8 }
       : m,
   );
   const nextGuests =
     actor.assignedVenue === 'hospital'
-      ? state.guests.map((g) => (g.exited ? g : { ...g, satisfactionContrib: g.satisfactionContrib + 2.5 }))
+      ? safeGuestList(state.guests).map((g) => (g.exited ? g : { ...g, satisfactionContrib: finiteNumber(g.satisfactionContrib, 0) + 2.5 }))
       : state.guests;
   return {
     nextState: { ...state, staff: nextStaff, guests: nextGuests },
@@ -5020,15 +5203,16 @@ export function emergencyFixIncident(
   state: GameState,
   incidentId: string,
 ): { nextState: GameState; ok: boolean; error?: string } {
-  const inc = (state.activeIncidents ?? []).find((i) => i.id === incidentId);
+  const inc = (Array.isArray(state.activeIncidents) ? state.activeIncidents : []).find((i) => i.id === incidentId);
   if (!inc) return { nextState: state, ok: false, error: '找不到故障事故' };
   const cost = 120;
-  if (state.cash < cost) return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
+  const cash = guardCash(state.cash);
+  if (cash < cost) return { nextState: state, ok: false, error: `資金不足（需 $${cost}）` };
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
-      activeIncidents: (state.activeIncidents ?? []).filter((i) => i.id !== incidentId),
+      cash: cash - cost,
+      activeIncidents: (Array.isArray(state.activeIncidents) ? state.activeIncidents : []).filter((i) => i.id !== incidentId),
       venueDurability: {
         ...state.venueDurability,
         [inc.venueTheme]: Math.min(100, (state.venueDurability[inc.venueTheme] ?? 40) + 25),

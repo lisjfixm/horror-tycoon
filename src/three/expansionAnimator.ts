@@ -366,8 +366,11 @@ export class ExpansionAndStaffAnimator {
 
   public update(state: GameState, elapsed: number): void {
     const activeVenue = state.activeVenue ?? 'hospital';
-    const dt = Math.max(0, Math.min(0.1, elapsed - this.lastElapsed));
-    this.lastElapsed = elapsed;
+    // Defensive finite guard: a non-finite elapsed must not feed dt, timers or bumper angle.
+    const finiteElapsed = Number.isFinite(elapsed) ? elapsed : 0;
+    const rawDt = finiteElapsed - this.lastElapsed;
+    const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(0.1, rawDt)) : 0;
+    this.lastElapsed = finiteElapsed;
 
     // 0. Toggle 5th (Cinema) & 6th (Subway) Venue visibility & ambient pulses
     this.cinemaWing.root.visible = activeVenue === 'cinema';
@@ -417,9 +420,9 @@ export class ExpansionAndStaffAnimator {
       const headCycle = elapsed % 8;
       aw.teacupHead.visible = headCycle < 3;
       aw.teacupHead.position.y = headCycle < 3 ? 0.6 + Math.sin((headCycle / 3) * Math.PI) * 0.5 : 0.6;
-      // 碰碰車自主繞場
+      // 碰碰車自主繞場（依 dt 積分，避免幀率差異造成速度漂移）
       aw.bumperRigs.forEach((rig) => {
-        rig.angle += rig.speed * 0.016;
+        rig.angle += rig.speed * dt;
         rig.g.position.x = Math.cos(rig.angle) * rig.radius;
         rig.g.position.z = Math.sin(rig.angle) * rig.radius;
         rig.g.rotation.y = -rig.angle + Math.PI / 2;
@@ -470,9 +473,11 @@ export class ExpansionAndStaffAnimator {
         }
       }
     } else {
-      // 離開遊樂園時重置敲擊節奏累進
+      // 離開遊樂園時重置敲擊節奏累進與間隔計時，避免再次進入時立即觸發啼哭/合唱
       this.knockStreak = 0;
       this.knockTimer = 1.6;
+      this.cryTimer = 10;
+      this.chorusTimer = 4;
     }
 
     // 1. Animate expansion wing dynamic prop pulse lights (+ v11.0 Custom Scenario Mood Tint)
@@ -537,9 +542,9 @@ export class ExpansionAndStaffAnimator {
         this.actorMeshes.set(member.id, mesh);
       }
       const [fx, fz] = anchors[idx % anchors.length];
-      const tx = member.x ?? fx;
-      const tz = member.z ?? fz;
-      const lungeY = member.aiState === 'striking' ? Math.abs(Math.sin(elapsed * 16)) * 0.22 : 0;
+      const tx = typeof member.x === 'number' && Number.isFinite(member.x) ? member.x : fx;
+      const tz = typeof member.z === 'number' && Number.isFinite(member.z) ? member.z : fz;
+      const lungeY = member.aiState === 'striking' ? Math.abs(Math.sin(finiteElapsed * 16)) * 0.22 : 0;
       mesh.position.set(tx, lungeY, tz);
 
       const dot = mesh.getObjectByName('status_dot') as THREE.Mesh | undefined;
@@ -607,8 +612,10 @@ export class ExpansionAndStaffAnimator {
         this.rootGroup.add(m);
         this.incidentMeshes.set(inc.id, m);
       }
-      m.position.set(inc.x, Math.sin(elapsed * 6) * 0.12, inc.z);
-      m.rotation.y = elapsed * 2.4;
+      const ix = typeof inc.x === 'number' && Number.isFinite(inc.x) ? inc.x : 0;
+      const iz = typeof inc.z === 'number' && Number.isFinite(inc.z) ? inc.z : 0;
+      m.position.set(ix, Math.sin(finiteElapsed * 6) * 0.12, iz);
+      m.rotation.y = finiteElapsed * 2.4;
     }
   }
 

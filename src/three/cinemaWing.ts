@@ -58,7 +58,7 @@ export function buildCinemaWing(scene: THREE.Scene): {
   const awning = mkBox(2.6, 0.08, 1.2, awningMat, -6.4, 2.45, 7.3, root);
   awning.rotation.x = 0.25;
   // Ticket booth side counter
-  mkBox(0.5, 0.9, 1.2, oldWood, -7.7, 0.45, 7.6, root);
+  mkBox(0.5, 0.9, 1.2, oldWood, -7.8, 0.45, 7.6, root);
 
   // 2. Auditorium seats: 5 rows × 6 chairs split by a centre aisle
   const seatMat = new THREE.MeshStandardMaterial({ map: fabricTex('#6b1424', 2, 2), roughness: 0.85 });
@@ -70,8 +70,9 @@ export function buildCinemaWing(scene: THREE.Scene): {
       mkBox(1.5, 0.18, 0.62, seatMat, sx, 0.28 + rise, rz, root);          // cushion
       mkBox(1.5, 0.72, 0.16, seatMat, sx, 0.72 + rise, rz + 0.28, root);    // backrest
       mkBox(1.5, 0.1, 0.7, seatFrame, sx, 0.12 + rise, rz, root);              // base frame
+      const legH = 0.19 + rise;
       for (const lx of [-0.62, 0.62]) {
-        mkBox(0.06, 0.35, 0.06, seatFrame, sx + lx, 0.18 + rise, rz, root);  // legs
+        mkBox(0.06, legH, 0.06, seatFrame, sx + lx, legH / 2, rz, root);  // legs reach floor
       }
     }
   }
@@ -95,7 +96,7 @@ export function buildCinemaWing(scene: THREE.Scene): {
   mkBox(0.7, 0.5, 0.9, boothSteel, -1.5, 2.97, 4.3, root);
   const lens = mkCyl(0.12, 0.16, 0.3, 10, brass, -1.5, 2.97, 3.75, root);
   lens.rotation.x = Math.PI / 2;
-  mkCyl(0.18, 0.18, 0.1, 12, brass, -1.5, 3.28, 4.3, root);
+  mkCyl(0.18, 0.18, 0.1, 12, brass, -1.5, 3.27, 4.3, root);
 
   const projectorBeam = new THREE.Mesh(
     new THREE.ConeGeometry(3.6, 17.5, 16, 1, true),
@@ -117,7 +118,7 @@ export function buildCinemaWing(scene: THREE.Scene): {
     color: 0xd8dce0, emissive: 0x8fa8b8, emissiveIntensity: 0.45, roughness: 0.7,
   });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(10.5, 3.6), screenMat);
-  screen.position.set(-1.5, 2.45, -15.65);
+  screen.position.set(-1.5, 2.4, -15.65);
   root.add(screen);
 
   // Pleated velvet curtains: multiple narrow hanging panels（絨布織紋貼圖）
@@ -129,16 +130,16 @@ export function buildCinemaWing(scene: THREE.Scene): {
     }
   }
   // Curtain top valance
-  mkBox(13.0, 0.5, 0.6, curtainMat, -1.5, 4.0, -12.0, root);
+  mkBox(13.0, 0.5, 0.6, curtainMat, -1.5, 3.95, -12.0, root);
 
   // 5. Backstage vanity mirrors (East side X = 8.6, Z = -9.8)
-  mkBox(1.1, 0.85, 4.2, oldWood, 8.6, 0.42, -9.8, root);
+  mkBox(1.1, 0.85, 4.2, oldWood, 8.6, 0.425, -9.8, root);
   // 鏡面兩側木質立柱，把鏡面與化妝台連為一體
   mkBox(0.12, 1.1, 0.12, oldWood, 9.05, 1.35, -11.5, root);
   mkBox(0.12, 1.1, 0.12, oldWood, 9.05, 1.35, -8.1, root);
   const mirrorMat = matMirror();
   mirrorMat.envMapIntensity = 0.6;
-  const mirrorPane = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.1), mirrorMat);
+  const mirrorPane = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.1), mirrorMat);
   mirrorPane.position.set(9.1, 1.35, -9.8);
   mirrorPane.rotation.y = -Math.PI / 2;
   root.add(mirrorPane);
@@ -155,7 +156,7 @@ export function buildCinemaWing(scene: THREE.Scene): {
   }
   // Makeup bottles on the desk
   for (let i = 0; i < 4; i++) {
-    mkCyl(0.05, 0.06, 0.18, 8, matPeelingPaint(0x6b3a4a), 8.1, 0.95, -11.2 + i * 0.9, root);
+    mkCyl(0.05, 0.06, 0.18, 8, matPeelingPaint(0x6b3a4a), 8.25, 0.95, -11.2 + i * 0.9, root);
   }
 
   // 6. Wall posters / framed bills along the west wall
@@ -163,15 +164,15 @@ export function buildCinemaWing(scene: THREE.Scene): {
   for (let i = 0; i < 4; i++) {
     const pz = -2 + i * 3.2;
     const posterMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(posterCols[i]), roughness: 0.85 });
-    mkBox(0.08, 1.6, 1.2, brass, -13.0, 1.8, pz, root);          // frame backing
-    mkBox(0.06, 1.36, 0.96, posterMat, -12.96, 1.8, pz, root);   // poster face
+    mkBox(0.08, 1.6, 1.2, brass, -12.98, 1.8, pz, root);          // frame backing
+    mkBox(0.06, 1.36, 0.96, posterMat, -12.94, 1.8, pz, root);   // poster face
   }
 
   // Ground clutter: tickets / popcorn / fallen debris
   const ticketMat = matPeelingPaint(0xc9b89a);
   const leafMat = matPeelingPaint(0x4a3a22);
   for (let i = 0; i < 22; i++) {
-    const scrap = mkBox(0.14, 0.015, 0.08, i % 3 === 0 ? ticketMat : leafMat, -11 + Math.random() * 19, 0.03, -13 + Math.random() * 24, root);
+    const scrap = mkBox(0.14, 0.015, 0.08, i % 3 === 0 ? ticketMat : leafMat, -11 + Math.random() * 19, 0.018, -13 + Math.random() * 24, root);
     scrap.rotation.y = Math.random() * Math.PI;
   }
 

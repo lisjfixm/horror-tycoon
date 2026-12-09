@@ -57,7 +57,7 @@ export const LORE_CHAPTERS: LoreChapterDef[] = [
     title: '第二章：空間折疊門草圖',
     unlockHint: '解封至少 2 座主題場館即可解鎖',
     excerpt: '「整棟建築臨街僅留一扇窄門，門後的走廊卻能依頻率切換四個截然不同的封閉時空。」',
-    check: (s) => (s.unlockedVenues?.length ?? 1) >= 2,
+    check: (s) => (s.unlockedVenues?.length ?? 0) >= 2,
   },
   {
     id: 'lore_ch3',
@@ -71,7 +71,7 @@ export const LORE_CHAPTERS: LoreChapterDef[] = [
     title: '第四章：古宅祠堂的無名契書',
     unlockHint: '累計安裝達 8 項升級即可解鎖',
     excerpt: '「地契背面寫著：凡推開窄門入內者，皆須走完四段長廊方能重返城外雨夜。」',
-    check: (s) => s.purchasedUpgrades.length >= 8,
+    check: (s) => (s.purchasedUpgrades?.length ?? 0) >= 8,
   },
   {
     id: 'lore_ch5',
@@ -117,6 +117,12 @@ export const SCENT_PROFILES: {
   { id: 'incense', label: '古宅沉香線香', desc: '營造幽深古院氛圍（滿意 +2）', bonus: 2 },
   { id: 'ozone', label: '實驗室低溫臭氧', desc: '高壓科技感與冷霧絕配（滿意 +3）', bonus: 3 },
 ];
+
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
 
 export function createInitialV3State(): V3State {
   return {
@@ -193,14 +199,16 @@ export function getUnlockedLoreCount(state: GameState): number {
 
 export function computeEmpireValuation(state: GameState): number {
   const v3 = state.v3 ?? createInitialV3State();
+  const cash = Math.max(0, finiteNum(state.cash, 0));
+  const deposit = Math.max(0, finiteNum(v3.treasuryDeposit, 0));
   return Math.round(
-    state.cash +
-      v3.treasuryDeposit +
-      state.purchasedUpgrades.length * 650 +
-      (state.unlockedVenues?.length ?? 1) * 4200 +
+    cash +
+      deposit +
+      (state.purchasedUpgrades?.length ?? 0) * 650 +
+      (state.unlockedVenues?.length ?? 0) * 4200 +
       (state.franchiseCount ?? 0) * 5800 +
       (state.loyaltyMembers ?? 0) * 65 +
-      v3.annualAwardCount * 3500,
+      Math.max(0, finiteNum(v3.annualAwardCount, 0)) * 3500,
   );
 }
 
@@ -255,11 +263,12 @@ export function buyV3OneTimeFeature(
   }[feature];
 
   if (v3[cfg.key]) return { nextState: state, ok: false, error: `已啟用${cfg.label}` };
-  if (state.cash < cfg.cost) return { nextState: state, ok: false, error: `資金不足（需 $${cfg.cost}）` };
+  const cash = finiteNum(state.cash, 0);
+  if (cash < cfg.cost) return { nextState: state, ok: false, error: `資金不足（需 $${cfg.cost}）` };
   return {
     nextState: {
       ...state,
-      cash: state.cash - cfg.cost,
+      cash: cash - cfg.cost,
       v3: {
         ...v3,
         [cfg.key]: true,
@@ -283,14 +292,15 @@ export function upgradeV3Tier(
     street_partner: { key: 'streetPartnerLevel' as const, base: 480, step: 350, label: '門外夜市攤販聯名' },
   }[tier];
 
-  const lv = v3[cfg.key];
+  const lv = Math.max(0, Math.round(finiteNum(v3[cfg.key], 0)));
   if (lv >= 3) return { nextState: state, ok: false, cost: 0, error: `${cfg.label}已達滿級 Lv.3` };
   const cost = cfg.base + lv * cfg.step;
-  if (state.cash < cost) return { nextState: state, ok: false, cost, error: `資金不足（需 $${cost}）` };
+  const cash = finiteNum(state.cash, 0);
+  if (cash < cost) return { nextState: state, ok: false, cost, error: `資金不足（需 $${cost}）` };
   return {
     nextState: {
       ...state,
-      cash: state.cash - cost,
+      cash: cash - cost,
       v3: {
         ...v3,
         [cfg.key]: lv + 1,
@@ -306,14 +316,16 @@ export function depositToTreasury(
   state: GameState,
   amount: number,
 ): { nextState: GameState; ok: boolean; error?: string } {
-  const amt = Math.max(0, Math.round(amount));
-  if (amt <= 0 || state.cash < amt) return { nextState: state, ok: false, error: '可用現金不足' };
+  const amt = Math.max(0, Math.round(finiteNum(amount, 0)));
+  const cash = finiteNum(state.cash, 0);
+  if (amt <= 0 || cash < amt) return { nextState: state, ok: false, error: '可用現金不足' };
   const v3 = state.v3 ?? createInitialV3State();
+  const deposit = Math.max(0, finiteNum(v3.treasuryDeposit, 0));
   return {
     nextState: {
       ...state,
-      cash: state.cash - amt,
-      v3: { ...v3, treasuryDeposit: v3.treasuryDeposit + amt },
+      cash: cash - amt,
+      v3: { ...v3, treasuryDeposit: deposit + amt },
     },
     ok: true,
   };
@@ -324,13 +336,15 @@ export function withdrawFromTreasury(
   amount: number,
 ): { nextState: GameState; ok: boolean; error?: string } {
   const v3 = state.v3 ?? createInitialV3State();
-  const amt = Math.min(v3.treasuryDeposit, Math.max(0, Math.round(amount)));
+  const deposit = Math.max(0, finiteNum(v3.treasuryDeposit, 0));
+  const amt = Math.min(deposit, Math.max(0, Math.round(finiteNum(amount, 0))));
   if (amt <= 0) return { nextState: state, ok: false, error: '定存專戶無餘額' };
+  const cash = finiteNum(state.cash, 0);
   return {
     nextState: {
       ...state,
-      cash: state.cash + amt,
-      v3: { ...v3, treasuryDeposit: v3.treasuryDeposit - amt },
+      cash: cash + amt,
+      v3: { ...v3, treasuryDeposit: deposit - amt },
     },
     ok: true,
   };
@@ -347,14 +361,15 @@ export function claimCulturalGrant(
   if (v3.grantClaimedIds.includes(grantId)) {
     return { nextState: state, ok: false, amount: 0, error: '已領取此補助' };
   }
-  if (currentStars < def.requiredStars) {
+  const stars = finiteNum(currentStars, 0);
+  if (stars < def.requiredStars) {
     return { nextState: state, ok: false, amount: 0, error: `需達品牌 ${def.requiredStars} 星方可申領` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash + def.amount,
-      totalEarned: state.totalEarned + def.amount,
+      cash: finiteNum(state.cash, 0) + finiteNum(def.amount, 0),
+      totalEarned: finiteNum(state.totalEarned, 0) + finiteNum(def.amount, 0),
       v3: { ...v3, grantClaimedIds: [...v3.grantClaimedIds, grantId] },
       activeEventBanner: {
         id: `grant_${grantId}`,
@@ -384,17 +399,20 @@ export function enterAnnualAward(
     };
   }
   const entryFee = 500;
-  if (state.cash < entryFee) {
+  const cash = finiteNum(state.cash, 0);
+  if (cash < entryFee) {
     return { nextState: state, ok: false, won: false, error: `報名費不足（需 $${entryFee}）` };
   }
-  const won = brandScore >= 55 && state.reputation >= 65;
+  const score = finiteNum(brandScore, 0);
+  const reputation = Math.max(0, Math.min(100, finiteNum(state.reputation, 0)));
+  const won = score >= 55 && reputation >= 65;
   const prize = won ? 3000 : 0;
   return {
     nextState: {
       ...state,
-      cash: state.cash - entryFee + prize,
-      totalEarned: state.totalEarned + prize,
-      reputation: Math.min(100, state.reputation + (won ? 8 : 1)),
+      cash: cash - entryFee + prize,
+      totalEarned: finiteNum(state.totalEarned, 0) + prize,
+      reputation: Math.min(100, reputation + (won ? 8 : 1)),
       v3: {
         ...v3,
         annualAwardCount: v3.annualAwardCount + (won ? 1 : 0),
@@ -429,19 +447,20 @@ export function exportReportsCsv(reports: SessionReport[]): string {
     '結算口碑',
     '平衡狀態',
   ].join(',');
-  const rows = reports.map((r) =>
+  const list = Array.isArray(reports) ? reports : [];
+  const rows = list.map((r) =>
     [
-      r.sessionNumber,
+      finiteNum(r.sessionNumber, 0),
       `"${(r.venueName ?? '廢棄醫院').replace(/"/g, '""')}"`,
-      r.groupSize,
-      r.satisfaction,
-      r.ticketRevenue,
-      r.souvenirRevenue,
-      r.franchiseRevenue ?? 0,
-      r.maintenanceCost,
-      r.netProfit,
-      r.reputationAfter,
-      r.balanceAtRun,
+      finiteNum(r.groupSize, 0),
+      finiteNum(r.satisfaction, 0),
+      finiteNum(r.ticketRevenue, 0),
+      finiteNum(r.souvenirRevenue, 0),
+      finiteNum(r.franchiseRevenue ?? 0, 0),
+      finiteNum(r.maintenanceCost, 0),
+      finiteNum(r.netProfit, 0),
+      finiteNum(r.reputationAfter, 0),
+      r.balanceAtRun ?? '',
     ].join(','),
   );
   return '\uFEFF' + [header, ...rows].join('\n');
@@ -459,23 +478,30 @@ export function applyV3SettlementEffects(
   let repDelta = 0;
   let satDelta = 0;
 
+  // 結算欄位守門：非有限值回落 0，避免 NaN 滲入現金／滿意度
+  const ticketRevenue = finiteNum(report.ticketRevenue, 0);
+  const groupSize = Math.max(0, Math.round(finiteNum(report.groupSize, 0)));
+  report.satisfaction = Math.max(0, Math.min(100, finiteNum(report.satisfaction, 0)));
+  const staffSalaryCost = Math.max(0, finiteNum(report.staffSalaryCost ?? 0, 0));
+  const reputationDelta = finiteNum(report.reputationDelta, 0);
+
   // 1. Treasury 3% compound interest (capped $450/session)
-  const interest = Math.min(450, Math.round(v3.treasuryDeposit * 0.03));
-  let nextTreasury = v3.treasuryDeposit + interest;
+  const interest = Math.min(450, Math.round(Math.max(0, finiteNum(v3.treasuryDeposit, 0)) * 0.03));
+  let nextTreasury = Math.max(0, finiteNum(v3.treasuryDeposit, 0)) + interest;
 
   // 2. Dynamic pricing + VIP FastPass + Photo Studio + Street Partner + Urban Legend Heat
   if (!wasForcedStop) {
-    const h = state.nightHour ?? 19;
+    const h = finiteNum(state.nightHour, 19);
     if (v3.dynamicPricingMode === 'peak_surge' && h >= 22 && h <= 24) {
-      cashDelta += Math.round(report.ticketRevenue * 0.18);
+      cashDelta += Math.round(ticketRevenue * 0.18);
     } else if (v3.dynamicPricingMode === 'early_discount' && h <= 20) {
       satDelta += 4;
     }
 
-    if (v3.vipFastPassOwned) cashDelta += brandStars * 55;
-    if (v3.photoStudioLevel > 0) cashDelta += v3.photoStudioLevel * report.groupSize * 18;
+    if (v3.vipFastPassOwned) cashDelta += finiteNum(brandStars, 0) * 55;
+    if (v3.photoStudioLevel > 0) cashDelta += v3.photoStudioLevel * groupSize * 18;
     if (v3.streetPartnerLevel > 0) cashDelta += v3.streetPartnerLevel * 75;
-    if (v3.urbanLegendHeat >= 75) cashDelta += Math.round(report.ticketRevenue * 0.15);
+    if (v3.urbanLegendHeat >= 75) cashDelta += Math.round(ticketRevenue * 0.15);
 
     // Subscription box payout every 4 sessions
     if (v3.subscriptionBoxOwned && report.sessionNumber % 4 === 0 && (state.loyaltyMembers ?? 0) > 0) {
@@ -487,34 +513,41 @@ export function applyV3SettlementEffects(
     satDelta += scentBonus + v3.costumeLevel * 2 + Math.min(5, getUnlockedLoreCount(state));
     if (v3.staffBonusActive) {
       satDelta += 3;
-      cashDelta -= Math.round((report.staffSalaryCost ?? 0) * 0.2);
+      cashDelta -= Math.round(staffSalaryCost * 0.2);
     }
     if (v3.staffMorale >= 80) repDelta += 1;
-  } else if (v3.prOfficeOwned && report.reputationDelta < 0) {
-    repDelta += Math.ceil(Math.abs(report.reputationDelta) * 0.6);
+  } else if (v3.prOfficeOwned && reputationDelta < 0) {
+    repDelta += Math.ceil(Math.abs(reputationDelta) * 0.6);
   }
 
   // Update morale, heat & street photo spot loyalty
+  const baseMorale = Math.max(0, Math.min(100, finiteNum(v3.staffMorale, 75)));
   const nextMorale = Math.max(
     20,
-    Math.min(100, v3.staffMorale + (v3.staffBonusActive ? 3 : -1) + (v3.breakroomLevel > 0 ? 2 : 0)),
+    Math.min(100, baseMorale + (v3.staffBonusActive ? 3 : -1) + (v3.breakroomLevel > 0 ? 2 : 0)),
   );
   const heatGain =
     (v3.streetPhotoSpotOwned ? 3 : 0) +
     (report.satisfaction >= 82 ? 2 : -1) +
     (state.weather === 'blood_moon' ? 4 : 0);
-  const nextHeat = Math.max(0, Math.min(100, v3.urbanLegendHeat + heatGain));
+  const baseHeat = Math.max(0, Math.min(100, finiteNum(v3.urbanLegendHeat, 20)));
+  const nextHeat = Math.max(0, Math.min(100, baseHeat + heatGain));
   const extraLoyalty = v3.streetPhotoSpotOwned && !wasForcedStop ? 2 : 0;
 
-  report.satisfaction = Math.min(100, report.satisfaction + satDelta);
-  report.netProfit += cashDelta;
+  report.satisfaction = Math.max(0, Math.min(100, report.satisfaction + satDelta));
+  report.netProfit = finiteNum(report.netProfit, 0) + cashDelta;
+
+  const cash = finiteNum(state.cash, 0);
+  const totalEarned = finiteNum(state.totalEarned, 0);
+  const reputation = Math.max(0, Math.min(100, finiteNum(state.reputation, 0)));
+  const loyaltyMembers = Math.max(0, Math.round(finiteNum(state.loyaltyMembers ?? 0, 0)));
 
   return {
     ...state,
-    cash: Math.max(0, state.cash + cashDelta),
-    totalEarned: state.totalEarned + Math.max(0, cashDelta),
-    reputation: Math.min(100, state.reputation + repDelta),
-    loyaltyMembers: (state.loyaltyMembers ?? 0) + extraLoyalty,
+    cash: Math.max(0, cash + cashDelta),
+    totalEarned: totalEarned + Math.max(0, cashDelta),
+    reputation: Math.min(100, reputation + repDelta),
+    loyaltyMembers: loyaltyMembers + extraLoyalty,
     v3: {
       ...v3,
       treasuryDeposit: nextTreasury,

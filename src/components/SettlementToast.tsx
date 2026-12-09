@@ -92,7 +92,7 @@ export function SettlementToast({
   if (!report) return null;
 
   const theme: VenueThemeId = report.venueTheme ?? 'hospital';
-  const accent = VENUE_ACCENTS[theme];
+  const accent = VENUE_ACCENTS[theme] ?? VENUE_ACCENTS.hospital;
   const isPositive = report.netProfit >= 0;
   const formattedAmount = isPositive
     ? `+$${report.netProfit.toLocaleString()}`
@@ -107,12 +107,12 @@ export function SettlementToast({
       data-testid="settlement-toast"
       role="status"
       aria-live="polite"
-      className="fixed top-[68px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
+      className="fixed top-[68px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto max-w-[calc(100vw-24px)]"
     >
       <div
         className="hud-glass hud-modal-in relative flex items-stretch overflow-hidden rounded-xl shadow-2xl"
         style={{
-          backgroundColor: 'rgba(10, 17, 15, 0.92)',
+          backgroundColor: 'rgba(16, 24, 22, 0.92)',
           border: `1px solid ${accent.border}`,
           boxShadow: '0 10px 30px rgba(0, 0, 0, 0.55)',
         }}
@@ -126,7 +126,7 @@ export function SettlementToast({
           <span
             className="w-8 h-8 rounded flex items-center justify-center shrink-0"
             style={{
-              backgroundColor: 'rgba(20, 33, 29, 0.95)',
+              backgroundColor: '#183329',
               color: accent.dot,
               border: `1px solid ${accent.border}`,
             }}
@@ -135,26 +135,26 @@ export function SettlementToast({
           </span>
 
           <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-2 text-[11px] text-[#8ba59b]">
+            <div className="flex items-center gap-2 min-w-0 text-[11px] text-[#8ba59b]">
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ backgroundColor: accent.dot }}
               />
-              <span className="truncate font-medium text-[#dce7e2]">{accent.badge}</span>
-              <span className="text-[#5e746c]">·</span>
-              <span className="font-mono-nums text-[#7f988f]">第 {report.sessionNumber} 場結算</span>
+              <span className="truncate min-w-0 font-medium text-[#dce7e2]">{accent.badge}</span>
+              <span className="text-[#5e746c] shrink-0">·</span>
+              <span className="font-mono-nums text-[#8ba59b] shrink-0">第 {report.sessionNumber} 場結算</span>
             </div>
-            <div className="flex items-baseline gap-2.5 mt-0.5">
+            <div className="flex items-baseline gap-2.5 mt-0.5 min-w-0">
               <span
                 data-testid="settlement-toast-amount"
-                className={`text-lg font-bold font-mono-nums tabular-nums leading-none whitespace-nowrap ${
+                className={`text-lg font-bold font-mono-nums tabular-nums leading-none whitespace-nowrap shrink-0 ${
                   isPositive ? 'text-[#fbbf24]' : 'text-[#f87171]'
                 }`}
               >
                 {formattedAmount}
               </span>
               <span
-                className={`text-[11px] whitespace-nowrap ${
+                className={`text-[11px] truncate min-w-0 ${
                   urgent ? 'text-[#f87171]' : 'text-[#8ba59b]'
                 }`}
               >
@@ -168,7 +168,7 @@ export function SettlementToast({
           type="button"
           onClick={onDismiss}
           aria-label="關閉結算通知"
-          className="hud-btn-press px-2.5 flex items-center justify-center border-l border-[#1e302a] text-[#7f988f] hover:text-[#eef5f2] hover:bg-white/[0.04] transition-colors cursor-pointer"
+          className="hud-btn-press px-2.5 flex items-center justify-center border-l border-[#22342e] text-[#8ba59b] hover:text-[#eef5f2] hover:bg-white/[0.04] transition-colors cursor-pointer"
         >
           <IconClose className="w-3.5 h-3.5" />
         </button>

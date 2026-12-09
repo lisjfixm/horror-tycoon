@@ -76,6 +76,7 @@ import {
   triggerManualScare,
   triggerSpecificProp,
   unlockExpansionVenue,
+  unlockAllContent,
 } from './game/simulation';
 import type {
   AppMode,
@@ -417,7 +418,12 @@ export default function App() {
   // Global keyboard shortcuts (Enter/Space on title, P/Escape pause, M mute, H collapse dock)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      )
+        return;
 
       if (modeRef.current === 'title') {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -463,12 +469,19 @@ export default function App() {
         return;
       }
 
-      if (e.key.toLowerCase() === 'h' && modeRef.current === 'playing') {
+      // 模態開啟時（決策／結算報告／說明／暫停），背景面板快捷鍵一律不觸發
+      const blockedByModal =
+        Boolean(gameStateRef.current.pendingDecisionEvent) ||
+        inspectedReportRef.current != null ||
+        helpOpen ||
+        modeRef.current === 'paused';
+
+      if (e.key.toLowerCase() === 'h' && modeRef.current === 'playing' && !blockedByModal) {
         setDockCollapsed((c) => !c);
         return;
       }
 
-      if (modeRef.current === 'playing') {
+      if (modeRef.current === 'playing' && !blockedByModal) {
         const lower = e.key.toLowerCase();
         if (lower === 'f') {
           const res = triggerManualScare(gameStateRef.current);
@@ -720,6 +733,11 @@ export default function App() {
 
   const handleToggleComboPass = useCallback(() => {
     commitState(toggleComboPass(gameStateRef.current), false);
+    soundRef.current?.playClick();
+  }, [commitState]);
+
+  const handleUnlockAll = useCallback(() => {
+    commitState(unlockAllContent(gameStateRef.current), false);
     soundRef.current?.playClick();
   }, [commitState]);
 
@@ -1398,7 +1416,10 @@ export default function App() {
   const hasAutoSave = Boolean(saveSlots[0]?.savedAt);
 
   return (
-    <main className={`relative w-screen h-screen overflow-hidden bg-[#090d0c] ${gameState.v3?.hudContrastMode === 'high_contrast' ? 'contrast-115 saturate-110' : ''}`}>
+    <main
+      aria-label="驚魂館 Tycoon 經營主畫面"
+      className={`relative w-screen h-screen overflow-hidden bg-[#090d0c] ${gameState.v3?.hudContrastMode === 'high_contrast' ? 'contrast-115 saturate-110' : ''}`}
+    >
       {/* Isolated Full-Bleed WebGL Canvas Container */}
       <div
         ref={canvasMountRef}
@@ -1507,6 +1528,7 @@ export default function App() {
             onStopAllVenues={handleStopAllVenues}
             onResumeAllVenues={handleResumeAllVenues}
             onOpenFranchise={handleOpenFranchise}
+            onUnlockAll={handleUnlockAll}
             onSetDynamicPricing={handleSetDynamicPricing}
             onSetWaiverMode={handleSetWaiverMode}
             onSetScent={handleSetScent}

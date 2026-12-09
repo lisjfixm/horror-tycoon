@@ -10,7 +10,7 @@ interface EventBannerProps {
 const TONE_MAP = {
   positive: {
     border: 'border-[rgba(52,211,153,0.45)]',
-    bg: 'bg-[#13241f]',
+    bg: 'bg-[#183329]',
     dot: '#34d399',
   },
   negative: {

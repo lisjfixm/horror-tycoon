@@ -9,6 +9,8 @@ let removeSwLoadListener: (() => void) | undefined;
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
   const onLoad = () => {
+    // 觸發後自我卸載，釋放閉包；cleanup 仍保留供日後 unmount 流程使用。
+    window.removeEventListener('load', onLoad);
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   };
   window.addEventListener('load', onLoad);

@@ -134,7 +134,7 @@ export function buildObservatoryWing(scene: THREE.Scene): {
   // Zodiac markers around the ring
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    mkSphere(0.07, 8, brass, -1.5 + Math.cos(a) * 3.52, 0.05, -3.2 + Math.sin(a) * 3.52, root);
+    mkSphere(0.07, 8, brass, -1.5 + Math.cos(a) * 3.52, 0.07, -3.2 + Math.sin(a) * 3.52, root);
   }
 
   // 2. Rotating brass orrery assembly (center, y 2.6)
@@ -205,11 +205,11 @@ export function buildObservatoryWing(scene: THREE.Scene): {
   const shelfMat = new THREE.MeshStandardMaterial({ color: 0x261e3d, roughness: 0.8, metalness: 0 });
   const bookCols = [0x5c1a1b, 0x2c3e50, 0x3b2a20, 0x4a3a26, 0x27351f];
   for (const sz of [-2.5, -6.5, -10.5]) {
-    mkBox(0.08, 3.0, 2.6, shelfMat, 7.34, 1.5, sz, root);   // 左側板
-    mkBox(0.08, 3.0, 2.6, shelfMat, 8.26, 1.5, sz, root);   // 右側板
-    mkBox(1.0, 3.0, 0.08, shelfMat, 7.8, 1.5, sz - 1.26, root); // 背板
+    mkBox(0.08, 3.1, 2.6, shelfMat, 7.34, 1.55, sz, root);   // 左側板
+    mkBox(0.08, 3.1, 2.6, shelfMat, 8.26, 1.55, sz, root);   // 右側板
+    mkBox(1.0, 3.1, 0.08, shelfMat, 7.8, 1.55, sz - 1.26, root); // 背板
     mkBox(1.0, 0.08, 2.5, shelfMat, 7.8, 0.04, sz, root); // 底板
-    mkBox(1.0, 0.08, 2.5, shelfMat, 7.8, 2.96, sz, root);  // 頂板
+    mkBox(1.0, 0.08, 2.5, shelfMat, 7.8, 3.06, sz, root);  // 頂板
     // Shelf boards + book spines
     for (let level = 0; level < 3; level++) {
       mkBox(0.92, 0.06, 2.4, oldWood, 7.8, 0.6 + level * 0.95, sz, root);
@@ -217,7 +217,7 @@ export function buildObservatoryWing(scene: THREE.Scene): {
         const book = mkBox(
           0.18, 0.5, 0.12,
           new THREE.MeshStandardMaterial({ color: bookCols[(level * 6 + b) % bookCols.length], roughness: 0.85, metalness: 0 }),
-          7.5, 0.9 + level * 0.95, sz - 1.0 + b * 0.36, root,
+          7.5, 0.87 + level * 0.95, sz - 1.0 + b * 0.36, root,
         );
         book.rotation.z = (b % 3 === 0 ? 0.08 : 0);
       }
@@ -244,7 +244,7 @@ export function buildObservatoryWing(scene: THREE.Scene): {
   for (let i = 0; i < 5; i++) {
     const sx = -6.6 + hash2d(i, 21) * 2.2;
     const sz = -7.2 + hash2d(i, 22) * 1.2;
-    const scroll = mkCyl(0.06, 0.06, 0.5, 8, scrollMat, sx, 0.1, sz, root);
+    const scroll = mkCyl(0.06, 0.06, 0.5, 8, scrollMat, sx, 0.06, sz, root);
     scroll.rotation.z = Math.PI / 2;
   }
 

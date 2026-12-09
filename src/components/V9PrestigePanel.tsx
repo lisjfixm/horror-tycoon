@@ -37,9 +37,9 @@ export function V9PrestigePanel({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-[#fbbf24]">
-              二周目品牌轉生殿堂（已轉生 {v9?.ascensionCount ?? 0} 次）
+              二周目品牌轉生殿堂（已轉生 <span className="font-mono-nums">{v9?.ascensionCount ?? 0}</span> 次）
             </h3>
-            <p className="text-[11px] text-[#b4a178] mt-0.5">
+            <p className="text-[11px] text-[#8ba59b] mt-0.5">
               將現有六館與營收轉化為永久「驚魂星塵」，每次轉生全館收益永久 +25% 並保留所有星塵天賦
             </p>
           </div>
@@ -52,7 +52,7 @@ export function V9PrestigePanel({
                 className={`hud-btn-press px-3.5 py-1.5 rounded-md text-xs font-semibold ${
                   ascCheck.allowed
                     ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#07110e]'
-                    : 'bg-[#222019] text-[#5e746c] cursor-not-allowed'
+                    : 'bg-[#17221e] text-[#5e746c] border border-[#22342e] cursor-not-allowed'
                 }`}
               >
                 {ascCheck.allowed ? `啟動轉生 (+${ascCheck.shards} 星塵)` : '尚未達成轉生條件'}
@@ -87,25 +87,25 @@ export function V9PrestigePanel({
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
           <div className="rounded bg-[#1a1810] border border-[#3a311a] px-3 py-2">
-            <div className="text-[10px] text-[#b4a178]">可用驚魂星塵</div>
+            <div className="text-[10px] text-[#8ba59b]">可用驚魂星塵</div>
             <div className="font-mono-nums font-semibold text-[#fbbf24]">
               {v9?.prestigeShards ?? 0} 顆
             </div>
           </div>
           <div className="rounded bg-[#1a1810] border border-[#3a311a] px-3 py-2">
-            <div className="text-[10px] text-[#b4a178]">永久收益倍率</div>
+            <div className="text-[10px] text-[#8ba59b]">永久收益倍率</div>
             <div className="font-mono-nums font-semibold text-[#34d399]">
               x{bonuses.revenueMultiplier.toFixed(2)}
             </div>
           </div>
           <div className="rounded bg-[#1a1810] border border-[#3a311a] px-3 py-2">
-            <div className="text-[10px] text-[#b4a178]">全球集團排名</div>
+            <div className="text-[10px] text-[#8ba59b]">全球集團排名</div>
             <div className="font-mono-nums font-semibold text-[#7dd3fc]">
               第 {rankInfo.rank} 名
             </div>
           </div>
           <div className="rounded bg-[#1a1810] border border-[#3a311a] px-3 py-2">
-            <div className="text-[10px] text-[#b4a178]">即時帝國評分</div>
+            <div className="text-[10px] text-[#8ba59b]">即時帝國評分</div>
             <div className="font-mono-nums font-semibold text-[#eef5f2]">
               {rankInfo.score.toLocaleString()}
             </div>
@@ -117,7 +117,7 @@ export function V9PrestigePanel({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-semibold text-[#dce7e2]">
-            永久星塵天賦樹（已習得 {ownedTalents.size} / {V9_TALENTS.length}）
+            永久星塵天賦樹（已習得 <span className="font-mono-nums">{ownedTalents.size}</span> / <span className="font-mono-nums">{V9_TALENTS.length}</span>）
           </h4>
           <span className="text-[11px] text-[#8ba59b]">跨周目永久生效</span>
         </div>
@@ -150,7 +150,7 @@ export function V9PrestigePanel({
                     className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold whitespace-nowrap transition-colors ${
                       canAfford
                         ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#07110e]'
-                        : 'bg-[#1a2420] text-[#5e746c] cursor-not-allowed'
+                        : 'bg-[#17221e] text-[#5e746c] border border-[#22342e] cursor-not-allowed'
                     }`}
                   >
                     {tal.shardCost} 星塵
@@ -166,7 +166,7 @@ export function V9PrestigePanel({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-semibold text-[#dce7e2]">
-            全球驚魂集團即時排行榜（已超越 {rankInfo.surpassedCount} / {V9_GLOBAL_RIVALS.length}）
+            全球驚魂集團即時排行榜（已超越 <span className="font-mono-nums">{rankInfo.surpassedCount}</span> / <span className="font-mono-nums">{V9_GLOBAL_RIVALS.length}</span>）
           </h4>
           <span className="text-[11px] text-[#8ba59b]">超越即可領取霸主獎金</span>
         </div>
@@ -185,13 +185,13 @@ export function V9PrestigePanel({
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-7 text-xs font-mono-nums font-semibold text-[#7f988f]">
+                  <span className="w-7 text-xs font-mono-nums font-semibold text-[#8ba59b]">
                     #{rankNum}
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-[#eef5f2] truncate">
                       {rival.name}{' '}
-                      <span className="text-[10px] font-normal text-[#7f988f]">· {rival.city}</span>
+                      <span className="text-[10px] font-normal text-[#8ba59b]">· {rival.city}</span>
                     </div>
                     <div className="text-[10px] font-mono-nums text-[#8ba59b]">
                       目標評分 {rival.targetScore.toLocaleString()}
@@ -207,7 +207,7 @@ export function V9PrestigePanel({
                   <button
                     type="button"
                     onClick={() => onClaimRivalBounty(rival.id)}
-                    className="hud-btn-press px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold bg-[#34d399] hover:bg-[#4ade80] text-[#07110e] whitespace-nowrap"
+                    className="hud-btn-press px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e] whitespace-nowrap"
                   >
                     領取 +${rival.bountyCash.toLocaleString()}
                   </button>

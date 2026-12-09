@@ -301,7 +301,9 @@ export interface BranchState {
   theme: VenueThemeId;
   unlocked: boolean;
   staffIds: string[];
+  /** 每場被動權利金收入（非負有限數，存檔經 normalizeBranch 守門） */
   nightlyIncome: number;
+  /** 已營運場次（非負整數，存檔經 normalizeBranch 守門） */
   nightsRun: number;
 }
 
@@ -675,7 +677,7 @@ export interface GameState {
   curbsideServiceOwned: boolean;
   /** v2.3: Night operating clock hour (19..26 representing 19:00..02:00) */
   nightHour: number;
-  /** v2.3: Loyalty membership program & accumulated returning members */
+  /** v2.3: Loyalty membership program & accumulated returning members（非負整數） */
   membershipProgramOwned: boolean;
   loyaltyMembers: number;
   /** v2.3: Facility liability & blackout insurance tier */
@@ -712,13 +714,13 @@ export interface GameState {
   autoInvestAllEnabled: boolean;
   /** v20.0: Cross-wing cinema multiplex VIP pass level (0..3) */
   multiplexVipPassLevel: 0 | 1 | 2 | 3;
-  /** v20.0: Cumulative cross-wing VIP pass conversions */
+  /** v20.0: Cumulative cross-wing VIP pass conversions（非負整數） */
   vipPassConversions: number;
-  /** v17.0: Streamer accumulated followers */
+  /** v17.0: Streamer accumulated followers（非負有限數） */
   followers: number;
-  /** v17.0: Cumulative livestream gifts / tips revenue */
+  /** v17.0: Cumulative livestream gifts / tips revenue（非負有限數） */
   streamRevenue: number;
-  /** v17.0: Cumulative streamer bad reviews */
+  /** v17.0: Cumulative streamer bad reviews（非負整數） */
   badReviewCount: number;
   /** v17.0: VIP membership card holders (4B) */
   vipMembers: VipMember[];

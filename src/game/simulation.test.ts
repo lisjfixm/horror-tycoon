@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildExpansionWaypoints, buildTourWaypoints, CAMERA_PRESETS, INTERACTIVE_PROP_HOTSPOTS, PROP_SLOTS, WEATHER_CATALOG } from './catalog';
+import { buildExpansionWaypoints, buildTourWaypoints, CAMERA_PRESETS, INTERACTIVE_PROP_HOTSPOTS, PROP_SLOTS, WEATHER_CATALOG, UPGRADE_CATALOG, MERCH_CATALOG, TECH_RESEARCH_CATALOG, MILESTONES, ACHIEVEMENTS } from './catalog';
 import {
   canPurchaseUpgrade,
   canUnlockExpansionVenue,
@@ -20,6 +20,7 @@ import {
   stepSimulation,
   switchActiveVenue,
   unlockExpansionVenue,
+  unlockAllContent,
   setVenueTicketPrice,
   toggleComboPass,
   requestVenueGracefulStop,
@@ -3098,18 +3099,25 @@ test('S-06: 未知列舉字串回落合法預設值', () => {
   assert.equal(s.venueStatus, 'running');
 });
 
-test('S-09: cash/reputation 非有限值於 import 被拒，load 回預設 0', () => {
+test('S-09: cash/reputation 非有限值於 import 被拒；字串數字可接受；load 回預設 0', () => {
+  // 不可轉有限數（物件／null／缺欄位）仍被前置校驗拒絕
   const badStates: Record<string, unknown>[] = [
-    { cash: '100', reputation: 50 },
     { cash: {}, reputation: 50 },
     { cash: null, reputation: 50 },
-    { cash: 100, reputation: '50' },
     { reputation: 50 },
   ];
   for (const bad of badStates) {
     const r = importSaveJson(JSON.stringify({ state: bad }));
     assert.equal(r.ok, false);
   }
+
+  // 字串數字屬可轉有限值，前置校驗放行，後續 finiteNumber 兜底為數字
+  const strNum = importSaveJson(
+    JSON.stringify({ state: { cash: '100', reputation: '50' } }),
+  );
+  assert.equal(strNum.ok, true);
+  assert.equal(strNum.state!.cash, 100);
+  assert.equal(strNum.state!.reputation, 50);
 
   const storage = new MemoryStorage();
   storage.setItem(
@@ -4035,7 +4043,16 @@ test('S-26: v15 新欄位於 import／load 兩條路徑皆有限守門、白名�
   assert.equal(s.escortSprintTimer, 0);
   assert.equal(s.escortSprintCooldown, 0);
   assert.equal(s.wingFocus, 'all');
-  assert.equal(s.autoInvestAllEnabled, true);
+  // 布林守門：僅 true 或字串 'true' 視為真；數字 1 與字串 "false" 一律 false
+  assert.equal(s.autoInvestAllEnabled, false);
+  const strTrue = importSaveJson(
+    JSON.stringify({ state: { ...BASE_SAVE_STATE, autoInvestAllEnabled: 'true' } }),
+  );
+  assert.equal(strTrue.state!.autoInvestAllEnabled, true);
+  const strFalse = importSaveJson(
+    JSON.stringify({ state: { ...BASE_SAVE_STATE, autoInvestAllEnabled: 'false' } }),
+  );
+  assert.equal(strFalse.state!.autoInvestAllEnabled, false);
   assert.equal(s.multiplexVipPassLevel, 3);
   assert.equal(s.vipPassConversions, 0);
   assert.deepEqual(s.v15.ownedIds, [validId]);
@@ -4269,6 +4286,41 @@ test('V-07: 主播精彩鏡頭漲粉與禮金；低滿意度出差評扣聲譽�
   assert.equal(forced.followers, 0);
 });
 
+test('V-07b: 禮金隨精彩鏡頭加成；冷場流失粉絲且差評依主播數縮放', () => {
+  const mk = (scareCount: number) =>
+    ({ id: 'st', segment: 'influencer', streamer: true, scareCount } as import('./types').GuestState);
+
+  // 同為高滿意度，嚇得鏡頭多的主播抖內更高
+  const hi = applyV16SettlementEffects(
+    { ...createInitialGameState(7), guests: [mk(3)] },
+    makeSettlementReport({ satisfaction: 80 }),
+    false,
+  );
+  const lo = applyV16SettlementEffects(
+    { ...createInitialGameState(7), guests: [mk(0)] },
+    makeSettlementReport({ satisfaction: 80 }),
+    false,
+  );
+  assert.ok(hi.streamRevenue > lo.streamRevenue);
+
+  // 冷場：初始粉絲被流失，且不計禮金
+  const cold = applyV16SettlementEffects(
+    { ...createInitialGameState(7), guests: [mk(0)], followers: 100, reputation: 60 },
+    makeSettlementReport({ satisfaction: 30 }),
+    false,
+  );
+  assert.ok(cold.followers < 100);
+  assert.equal(cold.streamRevenue, 0);
+
+  // 兩位主播冷場 → 差評數依主播數縮放
+  const cold2 = applyV16SettlementEffects(
+    { ...createInitialGameState(7), guests: [mk(0), mk(0)], reputation: 60 },
+    makeSettlementReport({ satisfaction: 30 }),
+    false,
+  );
+  assert.equal(cold2.badReviewCount, 2);
+});
+
 test('V-08: 特殊客群抽樣與標記：早期全一般，後期標記落到客人欄位', () => {
   const metrics = computeVenueMetrics([], 'hospital');
   // 早期場次（<3）不產生特殊客群，沿用預約團
@@ -4317,3 +4369,194 @@ test('V-09: 午夜派生：事件關鍵字或場次時長達門檻視為午夜',
     true,
   );
 });
+
+test('unlockAllContent unlocks every unlockable catalogue without mutating operating metrics, and survives save/load round-trip', () => {
+  const base = createInitialGameState(777);
+  const cashBefore = base.cash;
+  const reputationBefore = base.reputation;
+  const ticketPriceBefore = base.ticketPrice;
+  const earnedBefore = base.totalEarned;
+
+  const unlocked = unlockAllContent(base);
+
+  assert.deepEqual(unlocked.purchasedUpgrades.sort(), UPGRADE_CATALOG.map((u) => u.id).sort());
+  assert.deepEqual(unlocked.researchedMerch.sort(), MERCH_CATALOG.map((m) => m.id).sort());
+  assert.deepEqual(unlocked.researchedTechs.sort(), TECH_RESEARCH_CATALOG.map((t) => t.id).sort());
+  assert.equal(unlocked.unlockedVenues.length, 9);
+  for (const venue of ['hospital', 'manor', 'lab', 'morgue', 'cinema', 'subway', 'cruise', 'observatory', 'amusement']) {
+    assert.ok((unlocked.unlockedVenues as string[]).includes(venue));
+  }
+  for (const facility of V4_FACILITIES) {
+    assert.equal(unlocked.v4.levels[facility.id], facility.maxLevel);
+  }
+  assert.deepEqual(unlocked.v4.legendBadges.sort(), V4_LEGEND_BADGES.map((b) => b.id).sort());
+  assert.deepEqual(unlocked.v5.ownedUpgrades.sort(), V5_UPGRADES.map((u) => u.id).sort());
+  assert.deepEqual(unlocked.v5.activePolicies.sort(), V5_POLICIES.map((p) => p.id).sort());
+  assert.deepEqual(unlocked.v5.unlockedRelics.sort(), V5_RELICS.map((r) => r.id).sort());
+  assert.deepEqual(unlocked.v8.ownedIds.sort(), V8_UPGRADES.map((u) => u.id).sort());
+  assert.deepEqual(unlocked.v9.ownedTalentIds.sort(), V9_TALENTS.map((t) => t.id).sort());
+  assert.deepEqual(unlocked.v15.ownedIds.sort(), V15_ITEMS.map((i) => i.id).sort());
+
+  assert.equal(unlocked.curbsideServiceOwned, true);
+  assert.equal(unlocked.membershipProgramOwned, true);
+  assert.equal(unlocked.signboardLevel, 3);
+  assert.equal(unlocked.powerGrid.backupGeneratorOwned, true);
+  assert.equal(unlocked.powerGrid.upgradeLevel, 3);
+  assert.equal(unlocked.usherEscortLevel, 3);
+  assert.equal(unlocked.multiplexVipPassLevel, 3);
+
+  assert.equal(unlocked.cash, cashBefore);
+  assert.equal(unlocked.reputation, reputationBefore);
+  assert.equal(unlocked.ticketPrice, ticketPriceBefore);
+  assert.equal(unlocked.totalEarned, earnedBefore);
+
+  const storage = new MemoryStorage();
+  saveToSlot(2, unlocked, storage);
+  const loaded = loadFromSlot(2, storage);
+  assert.ok(loaded);
+  assert.equal(loaded!.purchasedUpgrades.length, unlocked.purchasedUpgrades.length);
+  assert.equal(loaded!.v15.ownedIds.length, unlocked.v15.ownedIds.length);
+  assert.equal(loaded!.unlockedVenues.length, unlocked.unlockedVenues.length);
+});
+
+test('guard: canPurchaseUpgrade 對 NaN 現金與非陣列客人／已購清單不拋錯，並正確給出允許與否', () => {
+  const base = createInitialGameState(1);
+  const broken = {
+    ...base,
+    cash: NaN,
+    guests: null as unknown as never[],
+    purchasedUpgrades: null as unknown as string[],
+    discoveredSpecials: null as unknown as string[],
+  };
+  const res = canPurchaseUpgrade(broken, 'guide_corridor_signs');
+  assert.equal(typeof res.allowed, 'boolean');
+  // 壞現金被視為 0，價格 420 不可購買
+  assert.equal(res.allowed, false);
+  assert.ok(typeof res.reason === 'string');
+});
+
+test('guard: 里程碑與成就 check 在 purchasedUpgrades 缺欄位時回落空陣列，不拋錯', () => {
+  const base = createInitialGameState(2);
+  const noUpgrades = { ...base, purchasedUpgrades: undefined } as never;
+  for (const ms of MILESTONES) {
+    assert.doesNotThrow(() => ms.check(noUpgrades));
+  }
+  for (const ach of ACHIEVEMENTS) {
+    assert.doesNotThrow(() => ach.check(noUpgrades));
+  }
+});
+
+test('guard: 結算與即時迴圈在 guests／staff／reports 為非陣列、元素缺數值欄位時不拋錯、不出負數', () => {
+  const base = createInitialGameState(3);
+  const broken = {
+    ...base,
+    guests: null as unknown as never[],
+    staff: null as unknown as never[],
+    reports: null as unknown as never[],
+  };
+  // 結算入口：強制停場結算不應因空／壞客團拋錯
+  const stopped = executeForcedStop(broken);
+  assert.doesNotThrow(() => executeForcedStop(broken));
+  assert.ok(typeof stopped.nextState.cash === 'number');
+  assert.ok(stopped.nextState.cash >= 0);
+
+  // 即時 step：壞陣列形態不應拋出
+  assert.doesNotThrow(() => stepSimulation(broken, 0.016));
+
+  // 手動驚嚇／對講機／道具觸發在壞客團清單上不拋錯
+  assert.doesNotThrow(() => triggerManualScare(broken));
+  assert.doesNotThrow(() => sendIntercomHint(broken));
+  assert.doesNotThrow(() => triggerSpecificProp(broken, 'hospital', 'prop_hosp_wheelchair'));
+});
+
+test('guard: 導入壞存檔時 v16 粉絲／VIP／廣告／分店欄位兜底為合法非負值', () => {
+  const payload = JSON.stringify({
+    state: {
+      cash: 1234,
+      reputation: 60,
+      followers: NaN,
+      streamRevenue: 'bad',
+      badReviewCount: Infinity,
+      vipMembers: [{ id: 'x', nightsActive: NaN, unscaredNights: '3', renewals: -2, companions: null }],
+      ads: { tier: 9, forumAd: 'yes', spentTotal: -5, reporterRisk: 7 },
+      branches: [{ id: 'branch_hospital', nightlyIncome: NaN, nightsRun: -1 }],
+    },
+  });
+  const res = importSaveJson(payload);
+  assert.equal(res.ok, true);
+  const st = res.state!;
+  assert.equal(st.followers, 0);
+  assert.equal(st.streamRevenue, 0);
+  assert.equal(st.badReviewCount, 0);
+  assert.equal(st.vipMembers.length, 1);
+  assert.equal(st.vipMembers[0].nightsActive, 0);
+  assert.equal(st.ads.tier, 0);
+  // forumAd 以 Boolean coerce：字串 'yes' 為 truthy，故僅要求布林型別，不強制 false
+  assert.equal(typeof st.ads.forumAd, 'boolean');
+  assert.equal(st.ads.spentTotal, 0);
+  assert.ok(st.branches.length === 1);
+  assert.ok(st.branches[0].nightlyIncome >= 0);
+  assert.equal(st.branches[0].nightsRun, 0);
+});
+
+test('guard: 舊／壞存檔經 load 與 import 兩路徑皆兜底，currentGroupType／speedMultiplier／slotConfigs／布林字串合法', () => {
+  const dirty = {
+    ...BASE_SAVE_STATE,
+    // 缺 currentGroupType（兩路徑皆回落 base 群組型別字串）
+    cash: '1234',
+    reputation: '60',
+    speedMultiplier: '4',
+    slotConfigs: {
+      slot_hosp_1: null,
+      slot_hosp_2: 'primitive-mode',
+      bogus_slot: 'scare',
+      slot_hosp_3: 'guidance',
+    },
+    comboPassEnabled: 'false',
+    nightmareMode: 'false',
+    autoAssistEnabled: 'false',
+  };
+
+  // import 路徑
+  const imp = importSaveJson(JSON.stringify({ state: dirty }));
+  assert.equal(imp.ok, true);
+  const si = imp.state!;
+  assert.equal(typeof si.currentGroupType, 'string');
+  assert.ok(si.currentGroupType.length > 0);
+  assert.equal(si.cash, 1234);
+  assert.equal(si.reputation, 60);
+  assert.equal(si.speedMultiplier, 4);
+  // 壞值回落預設 mode；未知 slot id 不透傳；合法 mode 保留
+  assert.equal(si.slotConfigs.slot_hosp_1, 'scare'); // 預設 scare
+  assert.equal(si.slotConfigs.slot_hosp_2, 'atmosphere'); // 預設 atmosphere
+  assert.equal(si.slotConfigs.slot_hosp_3, 'guidance');
+  assert.equal(si.slotConfigs.bogus_slot, undefined);
+  assert.equal(si.comboPassEnabled, false);
+  assert.equal(si.nightmareMode, false);
+  assert.equal(si.autoAssistEnabled, false);
+
+  // load 路徑
+  const storage = new MemoryStorage();
+  storage.setItem(
+    'haunt_tycoon_save_slot_3',
+    JSON.stringify({ savedAt: '2026-12-07T00:00:00Z', state: dirty }),
+  );
+  const loaded = loadFromSlot(3, storage);
+  assert.ok(loaded);
+  const sl = loaded!;
+  assert.equal(typeof sl.currentGroupType, 'string');
+  assert.ok(sl.currentGroupType.length > 0);
+  assert.equal(sl.cash, 1234);
+  assert.equal(sl.reputation, 60);
+  assert.equal(sl.speedMultiplier, 4);
+  assert.equal(sl.slotConfigs.slot_hosp_1, 'scare');
+  assert.equal(sl.slotConfigs.slot_hosp_2, 'atmosphere');
+  assert.equal(sl.slotConfigs.slot_hosp_3, 'guidance');
+  assert.equal(sl.slotConfigs.bogus_slot, undefined);
+  assert.equal(sl.comboPassEnabled, false);
+  assert.equal(sl.nightmareMode, false);
+  assert.equal(sl.autoAssistEnabled, false);
+});
+
+
+

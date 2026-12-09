@@ -426,7 +426,7 @@ export function buildIvStand(mats: SharedMaterials): THREE.Group {
   g.add(crossbar);
 
   const bag = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.2, 0.04), mats.clearGlass);
-  bag.position.set(0.12, 1.66, 0);
+  bag.position.set(0.12, 1.72, 0);
   g.add(bag);
 
   return g;

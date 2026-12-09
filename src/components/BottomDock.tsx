@@ -70,8 +70,8 @@ export function BottomDock({
 
   const activeGuests =
     activeVenue === 'hospital'
-      ? state.guests.filter((g) => !g.exited)
-      : (state.expansionRuns?.[activeVenue]?.guests.filter((g) => !g.exited) ?? []);
+      ? (state.guests ?? []).filter((g) => !g.exited)
+      : (state.expansionRuns?.[activeVenue]?.guests ?? []).filter((g) => !g.exited);
   const stuckCount = activeGuests.filter((g) => g.action === 'stuck').length;
   const wrongTurnGuests = activeGuests.filter((g) => g.action === 'wrong_turn' || g.action === 'stuck').length;
   const sprintTimer = Math.ceil(state.escortSprintTimer ?? 0);
@@ -85,10 +85,10 @@ export function BottomDock({
 
   const getLiveGuestCount = (themeId: VenueThemeId): number => {
     if (themeId === 'hospital') {
-      return state.guests.filter((g) => !g.exited).length;
+      return (state.guests ?? []).filter((g) => !g.exited).length;
     }
     const run = state.expansionRuns?.[themeId];
-    return run ? run.guests.filter((g) => !g.exited).length : 0;
+    return (run?.guests ?? []).filter((g) => !g.exited).length;
   };
 
   return (
@@ -135,14 +135,14 @@ export function BottomDock({
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#101816] border border-[#22342e] shrink-0"
               >
                 <span
-                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#13201d] whitespace-nowrap"
+                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#183329] whitespace-nowrap"
                   style={{ color: wing.accentHex }}
                   title={wing.subtitle}
                 >
                   {wing.code}
                 </span>
                 {wing.venues.map((themeId) => {
-                  const meta = VENUE_META[themeId];
+                  const meta = VENUE_META[themeId] ?? VENUE_META.hospital;
                   const unlocked = unlockedSet.has(themeId);
                   const isActive = activeVenue === themeId;
                   const guestCount = unlocked ? getLiveGuestCount(themeId) : 0;
@@ -167,10 +167,10 @@ export function BottomDock({
                       }
                       className={`hud-btn-press inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] transition-colors whitespace-nowrap shrink-0 border ${
                         isActive
-                          ? 'bg-[#13241f] text-[#eef5f2] border-[#34d399]/70 font-semibold'
+                          ? 'bg-[#183329] text-[#eef5f2] border-[#34d399]/70 font-semibold'
                           : unlocked
-                            ? 'bg-[#121c19] text-[#bdd1c9] hover:text-[#eef5f2] hover:bg-[#1a2824] hover:border-[rgba(52,211,153,0.45)] border-[#22342e]'
-                            : 'bg-[#101614] text-[#5e746c] hover:text-[#8ba59b] hover:border-[#2c423b] border-[#1c2924]'
+                            ? 'bg-[#121c19] text-[#dce7e2] hover:text-[#eef5f2] hover:bg-[#1a2824] hover:border-[rgba(52,211,153,0.45)] border-[#22342e]'
+                            : 'bg-[#101816] text-[#5e746c] hover:text-[#8ba59b] hover:border-[#2c423b] border-[#22342e]'
                       }`}
                     >
                       {unlocked ? (
@@ -215,7 +215,7 @@ export function BottomDock({
                     title={`${cam.code} ${cam.label}`}
                     className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] transition-colors whitespace-nowrap shrink-0 border ${
                       active
-                        ? 'bg-[#13241f] text-[#6ee7b7] border-[#34d399]/60 font-medium'
+                        ? 'bg-[#183329] text-[#6ee7b7] border-[#34d399]/60 font-medium'
                         : 'bg-[#121c19] text-[#8ba59b] hover:text-[#eef5f2] hover:bg-[#1a2824] hover:border-[#2c423b] border-[#22342e]'
                     }`}
                   >
@@ -236,15 +236,15 @@ export function BottomDock({
           {/* Tier 2: Live Operator Console + Stop / Resume + Management Drawers */}
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
             {/* Live Operator Console Controls (v0.8) */}
-            <div className="flex items-center gap-1.5 shrink-0" role="group" aria-label="營運中控台">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0" role="group" aria-label="營運中控台">
               <button
                 type="button"
                 disabled={scareCd > 0 || activeGuests.length === 0}
                 onClick={onManualScare}
                 title="抓準客團經過機關時手動觸發驚嚇，累積連擊提升滿意度"
-                className={`hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] ${
                   scareCd > 0 || activeGuests.length === 0
-                    ? 'bg-[#121917] text-[#5e746c] border-[#1f2d28]'
+                    ? ''
                     : 'bg-[#1a1811] hover:bg-[#26200f] text-[#fbbf24] border-[#f59e0b]/70'
                 }`}
               >
@@ -253,7 +253,7 @@ export function BottomDock({
                   {scareCd > 0 ? `機關 ${scareCd}s` : '手動驚嚇'}
                 </span>
                 {comboCount >= 2 && (
-                  <span className="px-1 py-0.2 rounded bg-[#f59e0b] text-[#090d0c] text-[10px] font-bold font-mono-nums tabular-nums">
+                  <span className="px-1 py-0.2 rounded bg-[#f59e0b] text-[#07110e] text-[10px] font-bold font-mono-nums tabular-nums">
                     x{comboCount}
                   </span>
                 )}
@@ -264,12 +264,12 @@ export function BottomDock({
                 disabled={intercomCd > 0 || activeGuests.length === 0}
                 onClick={onIntercomHint}
                 title="透過對講機給予客團語音線索，立即解除卡關狀態"
-                className={`hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] ${
                   intercomCd > 0 || activeGuests.length === 0
-                    ? 'bg-[#121917] text-[#5e746c] border-[#1f2d28]'
+                    ? ''
                     : stuckCount > 0
-                      ? 'bg-[#1a1811] hover:bg-[#26200f] text-[#fbbf24] border-[#f59e0b]/80'
-                      : 'bg-[#13241f] hover:bg-[#1a332d] text-[#9ee0c8] border-[#2c423b]'
+                      ? 'bg-[#1a1811] hover:bg-[#26200f] text-[#fbbf24] border-[#f59e0b]/70'
+                      : 'bg-[#183329] hover:bg-[#1a332d] text-[#6ee7b7] border-[#2c423b]'
                 }`}
               >
                 <svg
@@ -301,10 +301,10 @@ export function BottomDock({
                 disabled={wrongTurnGuests === 0}
                 onClick={onRescueLost}
                 title="一鍵引導迷航或卡關遊客回到正確三翼走廊 [R]"
-                className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] ${
                   wrongTurnGuests > 0
                     ? 'bg-[#1a1811] hover:bg-[#26200f] text-[#fbbf24] border-[#f59e0b]/70'
-                    : 'bg-[#121917] text-[#5e746c] border-[#1f2d28]'
+                    : ''
                 }`}
               >
                 <span className="font-mono-nums tabular-nums">
@@ -317,12 +317,12 @@ export function BottomDock({
                 disabled={(state.usherEscortLevel ?? 0) < 1 || sprintCd > 0}
                 onClick={onEscortSprint}
                 title="啟動 10 秒大廳領路員衝刺帶隊（三翼走廊速度 +40%）[E]"
-                className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] ${
                   sprintTimer > 0
-                    ? 'bg-[#1a1811] text-[#fbbf24] border-[#f59e0b]/80 font-semibold'
+                    ? 'bg-[#1a1811] text-[#fbbf24] border-[#f59e0b]/70 font-semibold'
                     : (state.usherEscortLevel ?? 0) >= 1 && sprintCd <= 0
-                      ? 'bg-[#13241f] hover:bg-[#1a332d] text-[#6ee7b7] border-[#34d399]/60'
-                      : 'bg-[#121917] text-[#5e746c] border-[#1f2d28]'
+                      ? 'bg-[#183329] hover:bg-[#1a332d] text-[#6ee7b7] border-[#34d399]/60'
+                      : ''
                 }`}
               >
                 <span className="font-mono-nums tabular-nums">
@@ -339,12 +339,12 @@ export function BottomDock({
                 disabled={durability >= 99}
                 onClick={onQuickRepair}
                 title="檢視或立即保養目前分館設備耐久度"
-                className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono-nums tabular-nums border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono-nums tabular-nums border transition-colors whitespace-nowrap disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] ${
                   durability < 55
                     ? 'bg-[#2a1515] text-[#f87171] border-[#ef4444]/60'
                     : durability < 85
                       ? 'bg-[#1a1811] text-[#fbbf24] border-[#f59e0b]/60'
-                      : 'bg-[#121c19] text-[#7fb5a1] border-[#2c423b]'
+                      : ''
                 }`}
               >
                 <span>耐久 {durability}%</span>
@@ -404,10 +404,10 @@ export function BottomDock({
                   { id: 'v3hub', label: '商業中心', icon: IconChart },
                   { id: 'v4flagship', label: '旗艦總部', icon: IconOverview },
                   { id: 'v5master', label: '典藏中心', icon: IconClipboard },
-                  { id: 'v8apex', label: `百項(${state.v8?.ownedIds?.length ?? 0})`, icon: IconWrench },
+                  { id: 'v8apex', label: '百項', count: state.v8?.ownedIds?.length ?? 0, icon: IconWrench },
                   { id: 'v9prestige', label: '殿堂排行', icon: IconChart },
                   { id: 'v11studio', label: '劇本工坊', icon: IconWrench },
-                  { id: 'v15grand', label: `200(${state.v15?.ownedIds?.length ?? 0})`, icon: IconClipboard },
+                  { id: 'v15grand', label: '200', count: state.v15?.ownedIds?.length ?? 0, icon: IconClipboard },
                   { id: 'operations', label: '經營與擴充', icon: IconChart },
                   { id: 'reports', label: '數據與口碑', icon: IconClipboard },
                   { id: 'saves', label: '存檔管理', icon: IconSave },
@@ -425,11 +425,14 @@ export function BottomDock({
                     className={`hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap border ${
                       active
                         ? 'bg-[#34d399] text-[#07110e] font-semibold border-[#34d399]'
-                        : 'bg-[#121c19] text-[#c3d5ce] hover:bg-[#1a2824] hover:text-[#eef5f2] border-[#22342e]'
+                        : 'bg-[#121c19] text-[#dce7e2] hover:bg-[#1a2824] hover:text-[#eef5f2] border-[#22342e]'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{tab.label}</span>
+                    {'count' in tab && (
+                      <span className="font-mono-nums tabular-nums">({tab.count})</span>
+                    )}
                   </button>
                 );
               })}

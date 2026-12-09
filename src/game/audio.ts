@@ -40,10 +40,40 @@ export class SoundEngine {
   private ambientFilter: BiquadFilterNode | null = null;
   private currentTheme: VenueThemeId = 'hospital';
   private rainGain: GainNode | null = null;
+  private rainFilter: BiquadFilterNode | null = null;
   private rainSource: AudioBufferSourceNode | null = null;
   private outsideWeather: WeatherId = 'clear';
   private activeCamera: CameraPresetId = 'overview';
   private knockStreak = 0;
+  /** 並發一次性音效來源上限；超過則靜音回退（不再新建節點），避免瞬間大量敲擊堆疊。 */
+  private static readonly MAX_TRANSIENT = 20;
+  private transientCount = 0;
+
+  /** 防禦性音量兜底：NaN／Infinity 一律回落預設 0.8，並夾到 [0,1]。 */
+  private safeVolume(): number {
+    const v = Number(this.masterVolume);
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.8;
+  }
+
+  private beginTransient(): boolean {
+    if (this.transientCount >= SoundEngine.MAX_TRANSIENT) return false;
+    this.transientCount += 1;
+    return true;
+  }
+
+  private endTransient(): void {
+    if (this.transientCount > 0) this.transientCount -= 1;
+  }
+
+  /** 以安全時限釋放計數；覆蓋最長分支餘音，避免未啟動的主 Oscillator 永遠不觸發 onended。 */
+  private queueTransientRelease(ms: number): void {
+    const release = () => this.endTransient();
+    if (typeof window !== 'undefined') {
+      window.setTimeout(release, ms);
+    } else {
+      setTimeout(release, ms);
+    }
+  }
 
   public isMuted(): boolean {
     return this.muted;
@@ -54,7 +84,8 @@ export class SoundEngine {
   }
 
   public setVolume(v: number): void {
-    this.masterVolume = Math.max(0, Math.min(1, v));
+    const n = Number(v);
+    this.masterVolume = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0.8;
     if (this.ambientGain && this.ctx) {
       this.ambientGain.gain.setTargetAtTime(
         this.muted ? 0 : 0.022 * this.masterVolume,
@@ -154,6 +185,7 @@ export class SoundEngine {
         src.start();
         this.rainSource = src;
         this.rainGain = gain;
+        this.rainFilter = filter;
       } catch {
         // ignore in headless
       }
@@ -237,6 +269,8 @@ export class SoundEngine {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    if (!this.beginTransient()) return;
+    this.queueTransientRelease(600);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -255,6 +289,8 @@ export class SoundEngine {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    if (!this.beginTransient()) return;
+    this.queueTransientRelease(1600);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -272,12 +308,13 @@ export class SoundEngine {
         policy_switch: [660, 880],
         cinema_curtain: [196, 233, 293, 392],
       }[kind];
+      const vol = this.safeVolume();
       freqMap.forEach((f, idx) => {
         const o = ctx.createOscillator();
         const g = ctx.createGain();
         o.type = kind === 'camera_shutter' ? 'square' : 'triangle';
         o.frequency.setValueAtTime(f, now + idx * 0.06);
-        g.gain.setValueAtTime(0.045 * this.masterVolume, now + idx * 0.06);
+        g.gain.setValueAtTime(0.045 * vol, now + idx * 0.06);
         g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.18);
         o.connect(g);
         g.connect(ctx.destination);
@@ -434,6 +471,8 @@ export class SoundEngine {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    if (!this.beginTransient()) return;
+    this.queueTransientRelease(500);
     const now = ctx.currentTime;
     const freqs = [440, 554.37, 659.25];
     freqs.forEach((f, idx) => {
@@ -460,10 +499,39 @@ export class SoundEngine {
         }
       }
     }
+    if (this.rainSource) {
+      try {
+        this.rainSource.stop();
+      } catch {
+        // ignore
+      }
+    }
+    // 解除並清空所有被追蹤的持續性節點連線，避免圖形殘留。
+    const tracked: Array<AudioNode | null> = [
+      this.ambientOsc,
+      this.ambientSubOsc,
+      this.ambientFilter,
+      this.ambientGain,
+      this.rainFilter,
+      this.rainGain,
+    ];
+    for (const node of tracked) {
+      if (node) {
+        try {
+          node.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+    }
     this.ambientOsc = null;
     this.ambientSubOsc = null;
     this.ambientFilter = null;
     this.ambientGain = null;
+    this.rainSource = null;
+    this.rainFilter = null;
+    this.rainGain = null;
+    this.transientCount = 0;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

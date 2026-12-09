@@ -12,6 +12,7 @@ export function TitleEmblemSvg({ className = 'w-full max-w-md' }: IconProps) {
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
+      role="img"
       aria-label="驚魂館 Tycoon 標誌"
     >
       {/* Subtle architectural corridor framing rules */}
@@ -259,6 +260,36 @@ export function IconTape({ className = 'w-3.5 h-3.5' }: IconProps) {
       <circle cx="8" cy="12" r="2.5" />
       <circle cx="16" cy="12" r="2.5" />
       <line x1="8" y1="14.5" x2="16" y2="14.5" />
+    </svg>
+  );
+}
+
+export function IconSearch({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <line x1="16.65" y1="16.65" x2="21" y2="21" />
+    </svg>
+  );
+}
+
+export function IconStar({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <polygon points="12 2.5 14.9 8.6 21.5 9.5 16.7 14.1 17.9 20.7 12 17.5 6.1 20.7 7.3 14.1 2.5 9.5 9.1 8.6" />
+    </svg>
+  );
+}
+
+export function IconRadio({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <line x1="12" y1="3" x2="12" y2="8" />
+      <rect x="7" y="8" width="10" height="13" rx="2" />
+      <rect x="17" y="11" width="2" height="4" rx="1" />
+      <line x1="10" y1="12" x2="14" y2="12" />
+      <line x1="10" y1="15" x2="14" y2="15" />
+      <circle cx="12" cy="18.2" r="1.1" />
     </svg>
   );
 }

@@ -13,33 +13,58 @@ const REVIEW_AUTHORS = [
  * Generates an instant local procedural social media review from the settled session report.
  * Always succeeds offline with zero external dependency.
  */
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+const VALID_VENUE_THEMES: VenueThemeId[] = ['hospital', 'morgue', 'manor', 'lab'];
+const VALID_BALANCES = new Set(['太卡', '太嚇', '剛好']);
+
 export function buildLocalGuestReview(report: SessionReport): GuestReviewPost {
-  const idx = (report.sessionNumber + report.groupSize) % REVIEW_AUTHORS.length;
-  const profile = REVIEW_AUTHORS[idx];
-  const venueTheme: VenueThemeId = report.venueTheme ?? 'hospital';
-  const venueName = report.venueName ?? '第一館 · 廢棄醫院';
+  const sessionNumber = Math.max(0, Math.round(finiteNum(report.sessionNumber, 0)));
+  const groupSize = Math.max(0, Math.round(finiteNum(report.groupSize, 0)));
+  const idx = Math.abs((sessionNumber + groupSize) % REVIEW_AUTHORS.length);
+  const profile = REVIEW_AUTHORS[idx] ?? REVIEW_AUTHORS[0];
+  const venueTheme: VenueThemeId = VALID_VENUE_THEMES.includes(report.venueTheme as VenueThemeId)
+    ? (report.venueTheme as VenueThemeId)
+    : 'hospital';
+  const venueName = typeof report.venueName === 'string' && report.venueName.trim()
+    ? report.venueName
+    : '第一館 · 廢棄醫院';
+  const satisfaction = finiteNum(report.satisfaction, 0);
   const rating =
-    report.satisfaction >= 86
+    satisfaction >= 86
       ? 5
-      : report.satisfaction >= 74
+      : satisfaction >= 74
         ? 4
-        : report.satisfaction >= 60
+        : satisfaction >= 60
           ? 3
           : 2;
 
+  const comboPeak = Math.max(0, Math.round(finiteNum(report.manualComboPeak ?? 0, 0)));
   const comboText =
-    (report.manualComboPeak ?? 0) >= 2
-      ? `現場機關節奏抓超準，連續 ${report.manualComboPeak} 波驚嚇完全沒喘息空間！`
+    comboPeak >= 2
+      ? `現場機關節奏抓超準，連續 ${comboPeak} 波驚嚇完全沒喘息空間！`
       : '';
 
-  const balanceText =
-    report.balanceAtRun === '太卡'
-      ? `不過在「${report.bottleneckRoom}」稍微卡了一下，還好最後有解出來。`
-      : report.balanceAtRun === '太嚇'
-        ? `同行朋友在「${report.favoriteFeature}」差點腿軟，刺激度直接拉滿。`
-        : `動線與燈光節奏拿捏得很剛好，「${report.favoriteFeature}」令人印象超深。`;
+  const bottleneck = typeof report.bottleneckRoom === 'string' && report.bottleneckRoom.trim()
+    ? report.bottleneckRoom
+    : '走廊';
+  const favorite = typeof report.favoriteFeature === 'string' && report.favoriteFeature.trim()
+    ? report.favoriteFeature
+    : '場景佈置';
+  const balance = VALID_BALANCES.has(report.balanceAtRun) ? report.balanceAtRun : '剛好';
 
-  const text = `剛刷完《${venueName}》（第 ${report.sessionNumber} 場）！${balanceText}${comboText}整體滿意度給 ${rating} 顆星，下次一定帶更多朋友二刷。`;
+  const balanceText =
+    balance === '太卡'
+      ? `不過在「${bottleneck}」稍微卡了一下，還好最後有解出來。`
+      : balance === '太嚇'
+        ? `同行朋友在「${favorite}」差點腿軟，刺激度直接拉滿。`
+        : `動線與燈光節奏拿捏得很剛好，「${favorite}」令人印象超深。`;
+
+  const text = `剛刷完《${venueName}》（第 ${sessionNumber} 場）！${balanceText}${comboText}整體滿意度給 ${rating} 顆星，下次一定帶更多朋友二刷。`;
 
   const tags = [
     venueTheme === 'hospital'
@@ -50,12 +75,12 @@ export function buildLocalGuestReview(report: SessionReport): GuestReviewPost {
           ? '#古宅深院'
           : '#地下實驗室',
     rating >= 4 ? '#高分推坑' : '#實測心得',
-    report.balanceAtRun === '剛好' ? '#節奏滿分' : `#${report.balanceAtRun}`,
+    balance === '剛好' ? '#節奏滿分' : `#${balance}`,
   ];
 
   return {
-    id: `rev_${report.sessionNumber}_${venueTheme}_${Date.now()}`,
-    sessionNumber: report.sessionNumber,
+    id: `rev_${sessionNumber}_${venueTheme}_${Date.now()}`,
+    sessionNumber,
     venueTheme,
     venueName,
     author: profile.author,
@@ -95,10 +120,13 @@ export async function generateGuestReview(report: SessionReport): Promise<GuestR
     if (!res.ok) return fallback;
     const data = (await res.json()) as { text?: string; tags?: string[] };
     if (!data?.text || typeof data.text !== 'string') return fallback;
+    const safeTags = Array.isArray(data.tags)
+      ? data.tags.filter((t): t is string => typeof t === 'string' && t.trim() !== '').slice(0, 3)
+      : [];
     return {
       ...fallback,
       text: data.text.trim().slice(0, 180),
-      tags: Array.isArray(data.tags) && data.tags.length > 0 ? data.tags.slice(0, 3) : fallback.tags,
+      tags: safeTags.length > 0 ? safeTags : fallback.tags,
       source: 'gemini',
     };
   } catch {

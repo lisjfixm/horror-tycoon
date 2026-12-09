@@ -269,6 +269,8 @@ export class HospitalSceneController {
   private onBlurBound: () => void;
   private onPointerDownBound!: (e: PointerEvent) => void;
   private onPointerUpBound!: (e: PointerEvent) => void;
+  private onControlsStartBound!: () => void;
+  private onContextLostBound!: (e: Event) => void;
 
   constructor(container: HTMLElement, callbacks: HospitalSceneCallbacks) {
     this.container = container;
@@ -320,10 +322,11 @@ export class HospitalSceneController {
     this.controls.minDistance = 5.5;
     this.controls.maxDistance = 105;
     this.controls.target.set(-1.0, 0.5, 10.6);
-    this.controls.addEventListener('start', () => {
+    this.onControlsStartBound = () => {
       // Cancel scripted camera transition immediately when user interacts
       this.transitioningCam = false;
-    });
+    };
+    this.controls.addEventListener('start', this.onControlsStartBound);
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createHospitalTextures(maxAniso);
@@ -373,9 +376,10 @@ export class HospitalSceneController {
     window.addEventListener('blur', this.onBlurBound);
 
     // WebGL context loss guard
-    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    this.onContextLostBound = (e: Event) => {
       e.preventDefault();
-    });
+    };
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
 
     this.lastTimestamp = performance.now();
     this.tick();
@@ -2844,22 +2848,24 @@ export class HospitalSceneController {
         umb.position.set(0, 1.88, 0);
         umb.visible = Boolean(guest.carryingUmbrella);
         rig.root.add(umb);
-        rig.root.position.set(guest.x, 0, guest.z);
+        rig.root.position.set(this.guestCoordX(guest.x), 0, this.guestCoordZ(guest.z));
         this.scene.add(rig.root);
         this.guestRigs.set(guest.id, rig);
       }
 
+      const gx = this.guestCoordX(guest.x);
+      const gz = this.guestCoordZ(guest.z);
       const prevX = rig.root.position.x;
       const prevZ = rig.root.position.z;
       const umbMesh = rig.root.getObjectByName('guest_rain_umbrella');
       if (umbMesh) umbMesh.visible = Boolean(guest.carryingUmbrella);
-      const jumpDist = Math.hypot(guest.x - prevX, guest.z - prevZ);
+      const jumpDist = Math.hypot(gx - prevX, gz - prevZ);
       if (guest.justTeleported || jumpDist > 3.5) {
-        rig.root.position.set(guest.x, 0, guest.z);
-        rig.root.rotation.y = guest.rotationY;
+        rig.root.position.set(gx, 0, gz);
+        rig.root.rotation.y = Number.isFinite(guest.rotationY) ? guest.rotationY : 0;
       } else {
-        rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, guest.x, 12, dt);
-        rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, guest.z, 12, dt);
+        rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, gx, 12, dt);
+        rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, gz, 12, dt);
       }
 
       let angleDiff = guest.rotationY - rig.root.rotation.y;
@@ -3009,7 +3015,8 @@ export class HospitalSceneController {
     for (const [id, rig] of this.guestRigs.entries()) {
       if (!activeIds.has(id)) {
         this.scene.remove(rig.root);
-        rig.dispose();
+        // 經過 disposeGuestRig 釋放雨傘網格幾何/材質，再回收演員自有資源，避免移除路徑洩漏
+        this.disposeGuestRig(rig);
         this.guestRigs.delete(id);
       }
     }
@@ -3049,8 +3056,17 @@ export class HospitalSceneController {
       const panSpeed = 12 * dt;
       this.camera.getWorldDirection(_vec3A);
       _vec3A.y = 0;
+      // 垂直俯/仰時水平投影會退化為零向量：回退預設朝前 (-Z)，避免零向量 normalize 出 NaN 方向
+      if (_vec3A.lengthSq() < 1e-10) {
+        _vec3A.set(0, 0, -1);
+      }
       _vec3A.normalize();
-      _vec3B.crossVectors(_vec3A, THREE.Object3D.DEFAULT_UP).normalize();
+      _vec3B.crossVectors(_vec3A, THREE.Object3D.DEFAULT_UP);
+      if (_vec3B.lengthSq() < 1e-10) {
+        _vec3B.set(1, 0, 0);
+      } else {
+        _vec3B.normalize();
+      }
 
       let moveFwd = 0;
       let moveRight = 0;
@@ -3234,6 +3250,15 @@ export class HospitalSceneController {
     }
   };
 
+  /** Finite-coordinate fallback: a NaN/Infinity guest anchor must never park a mesh off the map. */
+  private guestCoordX(x: number | undefined): number {
+    return typeof x === 'number' && Number.isFinite(x) ? x : 0;
+  }
+
+  private guestCoordZ(z: number | undefined): number {
+    return typeof z === 'number' && Number.isFinite(z) ? z : 0;
+  }
+
   /** Release a guest rig: umbrella mesh geo/mat first, then the rig's owned resources. */
   private disposeGuestRig(rig: GuestRig): void {
     const umb = rig.root.getObjectByName('guest_rain_umbrella') as THREE.Mesh | undefined;
@@ -3254,6 +3279,8 @@ export class HospitalSceneController {
     window.removeEventListener('blur', this.onBlurBound);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
     this.renderer.domElement.removeEventListener('pointerup', this.onPointerUpBound);
+    this.controls.removeEventListener('start', this.onControlsStartBound);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
     this.controls.dispose();
 
     // Release any GPU fence objects still pending a poll callback

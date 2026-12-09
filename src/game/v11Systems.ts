@@ -74,6 +74,12 @@ export function createInitialV11State(): V11State {
   };
 }
 
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function migrateV11State(raw: Partial<V11State> | undefined): V11State {
   const validMoods = new Set<ScenarioColorMood>(['emerald', 'crimson', 'abyss', 'amber']);
   const scenarios: CustomScenarioDef[] = Array.isArray(raw?.scenarios)
@@ -110,11 +116,14 @@ export function computeScenarioImpact(scenario: CustomScenarioDef | null): {
   if (!scenario) {
     return { revenueBonusPct: 0, satisfactionBonus: 0, reputationBonus: 0, wearDeltaPct: 0 };
   }
-  const balanceBonus = Math.abs(scenario.scareLevel - scenario.puzzleLevel) <= 1 ? 4 : 1;
-  const revenueBonusPct = scenario.scareLevel * 3 + scenario.puzzleLevel * 2 + scenario.fogDensity * 2;
-  const satisfactionBonus = balanceBonus + scenario.fogDensity;
-  const reputationBonus = scenario.scareLevel >= 4 && scenario.puzzleLevel >= 4 ? 1 : 0;
-  const wearDeltaPct = Math.max(0, (scenario.scareLevel - 2) * 5 + scenario.fogDensity * 3);
+  const scareLevel = Math.max(1, Math.min(5, Math.round(finiteNum(scenario.scareLevel, 3))));
+  const puzzleLevel = Math.max(1, Math.min(5, Math.round(finiteNum(scenario.puzzleLevel, 3))));
+  const fogDensity = Math.max(0, Math.min(3, Math.round(finiteNum(scenario.fogDensity, 1))));
+  const balanceBonus = Math.abs(scareLevel - puzzleLevel) <= 1 ? 4 : 1;
+  const revenueBonusPct = scareLevel * 3 + puzzleLevel * 2 + fogDensity * 2;
+  const satisfactionBonus = balanceBonus + fogDensity;
+  const reputationBonus = scareLevel >= 4 && puzzleLevel >= 4 ? 1 : 0;
+  const wearDeltaPct = Math.max(0, (scareLevel - 2) * 5 + fogDensity * 3);
   return { revenueBonusPct, satisfactionBonus, reputationBonus, wearDeltaPct };
 }
 
@@ -138,13 +147,15 @@ export function saveCustomScenario(
   if (existingIdx === -1 && v11.scenarios.length >= MAX_CUSTOM_SCENARIOS) {
     return { nextState: state, ok: false, error: `自訂劇本庫已達上限（最多 ${MAX_CUSTOM_SCENARIOS} 組），請先刪除舊劇本` };
   }
+  const validMoods = new Set<ScenarioColorMood>(['emerald', 'crimson', 'abyss', 'amber']);
+  const mood = validMoods.has(draft.colorMood) ? draft.colorMood : 'emerald';
   const scenario: CustomScenarioDef = {
     id,
     name: trimmed.slice(0, 28),
-    scareLevel: Math.max(1, Math.min(5, Math.round(draft.scareLevel))),
-    puzzleLevel: Math.max(1, Math.min(5, Math.round(draft.puzzleLevel))),
-    fogDensity: Math.max(0, Math.min(3, Math.round(draft.fogDensity))),
-    colorMood: draft.colorMood,
+    scareLevel: Math.max(1, Math.min(5, Math.round(finiteNum(draft.scareLevel, 3)))),
+    puzzleLevel: Math.max(1, Math.min(5, Math.round(finiteNum(draft.puzzleLevel, 3)))),
+    fogDensity: Math.max(0, Math.min(3, Math.round(finiteNum(draft.fogDensity, 1)))),
+    colorMood: mood,
     createdAt: `第 ${state.sessionCount} 場`,
   };
   const nextList =
@@ -205,21 +216,24 @@ export function deleteCustomScenario(state: GameState, scenarioId: string): Game
 export function runFleetTuneUp(
   state: GameState,
 ): { nextState: GameState; ok: boolean; cost: number; summary: string } {
-  const unlocked = state.unlockedVenues ?? ['hospital'];
-  const dur = { ...state.venueDurability };
+  const unlocked = Array.isArray(state.unlockedVenues) && state.unlockedVenues.length > 0
+    ? state.unlockedVenues
+    : ['hospital'];
+  const dur: Record<string, number> = { ...(state.venueDurability ?? {}) };
   let repairUnits = 0;
   for (const v of unlocked) {
-    const cur = dur[v] ?? 100;
+    const cur = Math.max(0, Math.min(100, finiteNum(dur[v], 100)));
     if (cur < 100) {
       repairUnits += 100 - cur;
     }
   }
-  const incidentCount = state.activeIncidents?.length ?? 0;
-  const repairCost = Math.round(repairUnits * 1.5) + incidentCount * 90;
+  const incidentCount = Math.max(0, state.activeIncidents?.length ?? 0);
+  const repairCost = Math.max(0, Math.round(repairUnits * 1.5) + incidentCount * 90);
   if (repairUnits === 0 && incidentCount === 0) {
     return { nextState: state, ok: false, cost: 0, summary: '全館設備皆為 100% 滿狀態，無需檢修' };
   }
-  if (state.cash < repairCost) {
+  const cash = finiteNum(state.cash, 0);
+  if (cash < repairCost) {
     return {
       nextState: state,
       ok: false,
@@ -230,13 +244,16 @@ export function runFleetTuneUp(
   for (const v of unlocked) {
     dur[v] = 100;
   }
-  const nextStaff = (state.staff ?? []).map((s) => (s.stamina < 25 ? { ...s, resting: true } : s));
+  const nextStaff = (state.staff ?? []).map((s) => {
+    const stamina = Math.max(0, Math.min(100, finiteNum(s.stamina, 100)));
+    return stamina < 25 ? { ...s, resting: true } : s;
+  });
   const v11 = migrateV11State(state.v11);
   const note = `全館總體檢完成：${unlocked.length} 館耐久歸滿、排除 ${incidentCount} 件故障（花費 $${repairCost.toLocaleString()}）`;
   return {
     nextState: {
       ...state,
-      cash: state.cash - repairCost,
+      cash: cash - repairCost,
       venueDurability: dur,
       activeIncidents: [],
       staff: nextStaff,
@@ -261,18 +278,19 @@ export function applyV11SettlementEffects(
   const active = getActiveCustomScenario(state);
   if (!active) return state;
   const impact = computeScenarioImpact(active);
-  const extraRev = Math.round(report.ticketRevenue * (impact.revenueBonusPct / 100));
-  report.ticketRevenue += extraRev;
-  report.netProfit += extraRev;
-  report.satisfaction = Math.min(100, report.satisfaction + impact.satisfactionBonus);
+  const ticketRevenue = finiteNum(report.ticketRevenue, 0);
+  const extraRev = Math.round(ticketRevenue * (impact.revenueBonusPct / 100));
+  report.ticketRevenue = ticketRevenue + extraRev;
+  report.netProfit = finiteNum(report.netProfit, 0) + extraRev;
+  report.satisfaction = Math.max(0, Math.min(100, finiteNum(report.satisfaction, 0) + impact.satisfactionBonus));
   if (impact.reputationBonus > 0) {
-    report.reputationAfter = Math.min(100, report.reputationAfter + impact.reputationBonus);
-    report.reputationDelta += impact.reputationBonus;
+    report.reputationAfter = Math.max(0, Math.min(100, finiteNum(report.reputationAfter, 0) + impact.reputationBonus));
+    report.reputationDelta = finiteNum(report.reputationDelta, 0) + impact.reputationBonus;
   }
   return {
     ...state,
-    cash: state.cash + extraRev,
-    totalEarned: state.totalEarned + extraRev,
-    reputation: Math.min(100, state.reputation + impact.reputationBonus),
+    cash: finiteNum(state.cash, 0) + extraRev,
+    totalEarned: finiteNum(state.totalEarned, 0) + extraRev,
+    reputation: Math.max(0, Math.min(100, finiteNum(state.reputation, 0) + impact.reputationBonus)),
   };
 }

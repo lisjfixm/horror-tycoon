@@ -105,6 +105,12 @@ export function getWingForVenue(themeId: VenueThemeId): MultiplexWingDef {
   return MULTIPLEX_WINGS.find((w) => w.venues.includes(themeId)) ?? MULTIPLEX_WINGS[0];
 }
 
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function getUsherEscortTier(level: number | undefined): UsherEscortTierDef {
   const clamped = Math.max(0, Math.min(3, Math.round(level ?? 0))) as 0 | 1 | 2 | 3;
   return USHER_ESCORT_TIERS[clamped];
@@ -118,7 +124,8 @@ export function upgradeUsherEscort(
     return { nextState: state, ok: false, error: '大廳領路帶位員已達最高等級 Lv.3', nextLevel: 3 };
   }
   const nextTier = USHER_ESCORT_TIERS[curLevel + 1];
-  if (state.cash < nextTier.cost) {
+  const cash = finiteNum(state.cash, 0);
+  if (cash < nextTier.cost) {
     return {
       nextState: state,
       ok: false,
@@ -130,7 +137,7 @@ export function upgradeUsherEscort(
   return {
     nextState: {
       ...state,
-      cash: state.cash - nextTier.cost,
+      cash: cash - nextTier.cost,
       usherEscortLevel: nextTier.level,
       consoleState: {
         ...state.consoleState,
@@ -199,15 +206,16 @@ export function computeWingLiveStats(state: GameState): Record<
     let guestCount = 0;
     let lostCount = 0;
     let staffCount = 0;
+    const mainGuests = Array.isArray(state.guests) ? state.guests : [];
     for (const v of w.venues) {
       if (!unlocked.has(v)) continue;
       const list =
         v === 'hospital'
-          ? state.guests.filter((g) => !g.exited)
-          : (state.expansionRuns?.[v]?.guests.filter((g) => !g.exited) ?? []);
+          ? mainGuests.filter((g) => g && !g.exited)
+          : (state.expansionRuns?.[v]?.guests.filter((g) => g && !g.exited) ?? []);
       guestCount += list.length;
       lostCount += list.filter((g) => g.action === 'wrong_turn' || g.action === 'stuck').length;
-      staffCount += (state.staff ?? []).filter((s) => !s.resting && s.assignedVenue === v).length;
+      staffCount += (state.staff ?? []).filter((s) => s && !s.resting && s.assignedVenue === v).length;
     }
     out[w.id] = {
       guestCount,
@@ -223,14 +231,15 @@ export function rescueLostGuests(
   state: GameState,
 ): { nextState: GameState; ok: boolean; rescuedCount: number } {
   let rescuedCount = 0;
-  const nextGuests = state.guests.map((g) => {
-    if (!g.exited && (g.action === 'wrong_turn' || g.action === 'stuck')) {
+  const mainGuests = Array.isArray(state.guests) ? state.guests : [];
+  const nextGuests = mainGuests.map((g) => {
+    if (g && !g.exited && (g.action === 'wrong_turn' || g.action === 'stuck')) {
       rescuedCount += 1;
       return {
         ...g,
         action: 'walking' as const,
         actionTimer: 0,
-        satisfactionContrib: g.satisfactionContrib + 1.5,
+        satisfactionContrib: Number.isFinite(g.satisfactionContrib) ? g.satisfactionContrib + 1.5 : 1.5,
       };
     }
     return g;
@@ -238,10 +247,10 @@ export function rescueLostGuests(
 
   const nextRuns = { ...(state.expansionRuns ?? {}) };
   for (const [k, run] of Object.entries(nextRuns)) {
-    if (!run) continue;
+    if (!run || !Array.isArray(run.guests)) continue;
     let changed = false;
     const updGuests = run.guests.map((g) => {
-      if (!g.exited && (g.action === 'wrong_turn' || g.action === 'stuck')) {
+      if (g && !g.exited && (g.action === 'wrong_turn' || g.action === 'stuck')) {
         rescuedCount += 1;
         changed = true;
         return { ...g, action: 'walking' as const, actionTimer: 0 };
@@ -276,18 +285,19 @@ export function setWingFocus(
   state: GameState,
   focus: 'all' | MultiplexWingId,
 ): GameState {
-  const labelMap = {
+  const labelMap: Record<'all' | MultiplexWingId, string> = {
     all: '全三翼均衡巡迴',
     wing_a: 'A 翼・醫療禁區重點駐守',
     wing_b: 'B 翼・古宅劇院重點駐守',
     wing_c: 'C 翼・深淵星界重點駐守',
   };
+  const safeFocus = focus in labelMap ? focus : 'all';
   return {
     ...state,
-    wingFocus: focus,
+    wingFocus: safeFocus,
     consoleState: {
       ...state.consoleState,
-      lastActionNote: `領路團隊調度切換：${labelMap[focus]}`,
+      lastActionNote: `領路團隊調度切換：${labelMap[safeFocus]}`,
     },
   };
 }
@@ -350,7 +360,8 @@ export function upgradeMultiplexVipPass(
     return { nextState: state, ok: false, error: '多翼 VIP 聯票已達最高等級 Lv.3', nextLevel: 3 };
   }
   const nextTier = MULTIPLEX_VIP_TIERS[curLevel + 1];
-  if (state.cash < nextTier.cost) {
+  const cash = finiteNum(state.cash, 0);
+  if (cash < nextTier.cost) {
     return {
       nextState: state,
       ok: false,
@@ -361,7 +372,7 @@ export function upgradeMultiplexVipPass(
   return {
     nextState: {
       ...state,
-      cash: state.cash - nextTier.cost,
+      cash: cash - nextTier.cost,
       multiplexVipPassLevel: nextTier.level,
       consoleState: {
         ...state.consoleState,
@@ -424,7 +435,7 @@ export function computeMultiplexDiagnostics(state: GameState): {
     busiestScore >= 2 ? busiestWing : 'all';
 
   const baseEff = 58 + escortTier.level * 14 - Math.min(25, lostTotal * 8);
-  const efficiencyPct = Math.max(25, Math.min(100, Math.round(baseEff + (guestTotal > 0 ? 0 : 0))));
+  const efficiencyPct = Math.max(25, Math.min(100, Math.round(baseEff)));
 
   return {
     wings,
@@ -500,23 +511,25 @@ export function applyMultiplexSettlementEffects(
   const unlocked = new Set(state.unlockedVenues ?? ['hospital']);
   const activeWings = MULTIPLEX_WINGS.filter((w) => w.venues.some((v) => unlocked.has(v))).length;
   const vipTier = getMultiplexVipTier(state.multiplexVipPassLevel);
+  const groupSize = Math.max(0, Math.round(finiteNum(report.groupSize, 0)));
   const vipConversions =
-    vipTier.level > 0 && activeWings >= 2 && report.groupSize > 0
-      ? Math.max(1, Math.round(report.groupSize * vipTier.conversionChance))
+    vipTier.level > 0 && activeWings >= 2 && groupSize > 0
+      ? Math.max(1, Math.round(groupSize * vipTier.conversionChance))
       : 0;
   const vipBonusRev = vipConversions * vipTier.bonusPerGuest;
 
   if (totalPct === 0 && totalSat === 0 && vipBonusRev === 0) return state;
 
-  const extraRev = Math.round(report.ticketRevenue * (totalPct / 100)) + vipBonusRev;
-  report.ticketRevenue += extraRev;
-  report.netProfit += extraRev;
-  report.satisfaction = Math.min(100, report.satisfaction + totalSat);
+  const ticketRevenue = finiteNum(report.ticketRevenue, 0);
+  const extraRev = Math.round(ticketRevenue * (totalPct / 100)) + vipBonusRev;
+  report.ticketRevenue = ticketRevenue + extraRev;
+  report.netProfit = finiteNum(report.netProfit, 0) + extraRev;
+  report.satisfaction = Math.max(0, Math.min(100, finiteNum(report.satisfaction, 0) + totalSat));
 
   return {
     ...state,
-    cash: state.cash + extraRev,
-    totalEarned: state.totalEarned + extraRev,
-    vipPassConversions: (state.vipPassConversions ?? 0) + vipConversions,
+    cash: finiteNum(state.cash, 0) + extraRev,
+    totalEarned: finiteNum(state.totalEarned, 0) + extraRev,
+    vipPassConversions: Math.max(0, Math.round(finiteNum(state.vipPassConversions ?? 0, 0))) + vipConversions,
   };
 }

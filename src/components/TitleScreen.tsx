@@ -28,22 +28,22 @@ export function TitleScreen({
       <div className="relative z-10" />
 
       {/* Left-third Title Lockup & Primary CTA over calm negative space */}
-      <div className="relative z-10 max-w-lg pointer-events-auto hud-glass hud-modal-in rounded-xl border border-[#2a423a] p-6 md:p-7 space-y-5">
+      <div className="relative z-10 max-w-lg pointer-events-auto hud-glass hud-modal-in rounded-xl border border-[#2c423b] p-6 md:p-7 space-y-5 max-h-full min-h-0 overflow-y-auto console-scroll">
         <TitleEmblemSvg className="w-full max-w-[380px]" />
 
         <div className="flex flex-wrap gap-1.5 text-[11px] font-mono-nums">
-          <span className="px-2 py-0.5 rounded bg-[#13241f] border border-[#2c423b] text-[#6ee7b7]">
+          <span className="px-2 py-0.5 rounded bg-[#183329] border border-[#2c423b] text-[#6ee7b7]">
             八大空間折疊主題館
           </span>
-          <span className="px-2 py-0.5 rounded bg-[#1a1811] border border-[#453a1e] text-[#fbbf24]">
+          <span className="px-2 py-0.5 rounded bg-[#1a1811] border border-[#f59e0b]/70 text-[#fbbf24]">
             電影院式三翼分流大廳
           </span>
-          <span className="px-2 py-0.5 rounded bg-[#121c24] border border-[#253b4a] text-[#7dd3fc]">
+          <span className="px-2 py-0.5 rounded bg-[#21384a] border border-[#38bdf8]/70 text-[#7dd3fc]">
             1024x 超頻 · 320+ 項擴展
           </span>
         </div>
 
-        <p className="text-sm leading-relaxed text-[#b7cbc3]">
+        <p className="text-sm leading-relaxed text-[#dce7e2]">
           統籌 A／B／C 三翼主通道與八大主題密室、升級大廳工作人員帶隊領路、即時 3D 機關互動與 AI 中控託管，打造橫跨全球排行榜的終極驚魂娛樂集團。
         </p>
 
@@ -81,7 +81,7 @@ export function TitleScreen({
         </div>
 
         {!hasAutoSave && (
-          <p className="inline-flex items-center gap-1.5 text-[11px] leading-relaxed text-[#7f988f]">
+          <p className="inline-flex items-center gap-1.5 text-[11px] leading-relaxed text-[#8ba59b]">
             <IconSave className="w-3.5 h-3.5" />
             <span>尚無自動存檔，將從第一館重新開始</span>
           </p>

@@ -168,6 +168,12 @@ export function createInitialV5State(): V5State {
   };
 }
 
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function migrateV5State(partial?: Partial<V5State>): V5State {
   const base = createInitialV5State();
   if (!partial) return base;
@@ -197,12 +203,13 @@ export function buyV5Upgrade(
   if (v5.ownedUpgrades.includes(upgradeId)) {
     return { nextState: state, ok: false, error: '已安裝此項目' };
   }
-  if (state.cash < def.cost) {
+  const cash = finiteNum(state.cash, 0);
+  if (cash < def.cost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${def.cost}）` };
   }
   const next: GameState = {
     ...state,
-    cash: state.cash - def.cost,
+    cash: cash - def.cost,
     v5: { ...v5, ownedUpgrades: [...v5.ownedUpgrades, upgradeId] },
   };
   return { nextState: evaluateV5Relics(next), ok: true };
@@ -210,6 +217,8 @@ export function buyV5Upgrade(
 
 export function toggleV5Policy(state: GameState, policyId: string): GameState {
   const v5 = state.v5 ?? createInitialV5State();
+  const policyDef = V5_POLICIES.find((p) => p.id === policyId);
+  if (!policyDef) return state;
   const exists = v5.activePolicies.includes(policyId);
   const nextPolicies = exists
     ? v5.activePolicies.filter((p) => p !== policyId)
@@ -268,9 +277,10 @@ export function evaluateV5Relics(state: GameState): GameState {
 }
 
 export function computePrestigeMultiplier(state: GameState): number {
-  const val = computeEmpireValuation(state);
+  const val = Math.max(0, finiteNum(computeEmpireValuation(state), 0));
   const relics = state.v5?.unlockedRelics?.length ?? 0;
-  return Number((1 + Math.min(2.5, val / 80000 + relics * 0.08)).toFixed(2));
+  const raw = 1 + Math.min(2.5, val / 80000 + relics * 0.08);
+  return Number(Number.isFinite(raw) ? raw.toFixed(2) : 1);
 }
 
 export function applyV5SettlementEffects(
@@ -290,23 +300,23 @@ export function applyV5SettlementEffects(
 
   for (const u of V5_UPGRADES) {
     if (ownedSet.has(u.id)) {
-      cashDelta += u.cashPerSession;
-      satDelta += u.satBonus;
+      cashDelta += finiteNum(u.cashPerSession, 0);
+      satDelta += finiteNum(u.satBonus, 0);
     }
   }
   for (const p of V5_POLICIES) {
     if (polSet.has(p.id)) {
-      cashDelta += p.cashPerSession;
-      satDelta += p.satBonus;
+      cashDelta += finiteNum(p.cashPerSession, 0);
+      satDelta += finiteNum(p.satBonus, 0);
     }
   }
 
-  report.satisfaction = Math.min(100, report.satisfaction + Math.min(18, satDelta));
-  report.netProfit += cashDelta;
+  report.satisfaction = Math.max(0, Math.min(100, finiteNum(report.satisfaction, 0) + Math.min(18, satDelta)));
+  report.netProfit = finiteNum(report.netProfit, 0) + cashDelta;
 
   return {
     ...evaluated,
-    cash: Math.max(0, evaluated.cash + cashDelta),
-    totalEarned: evaluated.totalEarned + Math.max(0, cashDelta),
+    cash: Math.max(0, finiteNum(evaluated.cash, 0) + cashDelta),
+    totalEarned: finiteNum(evaluated.totalEarned, 0) + Math.max(0, cashDelta),
   };
 }

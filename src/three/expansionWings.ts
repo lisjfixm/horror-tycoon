@@ -186,8 +186,8 @@ export function buildAutopsyTable(mats: SharedMaterials): THREE.Group {
   g.add(sampleJar);
 
   // Overhead icy surgical lamp arch
-  const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 1.45, 8), mats.chromeMetal);
-  lampPost.position.set(-0.56, 1.56, -0.4);
+  const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 2.28, 8), mats.chromeMetal);
+  lampPost.position.set(-0.56, 1.14, -0.4);
   g.add(lampPost);
   const lampArm = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 8), mats.chromeMetal);
   lampArm.rotation.z = Math.PI / 2;

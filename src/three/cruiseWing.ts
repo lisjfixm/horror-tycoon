@@ -122,8 +122,8 @@ export function buildCruiseWing(scene: THREE.Scene): {
     mkCyl(0.9, 0.9, 3.0, 14, boilerMat, 6.8, 1.65, bz, root);
     mkCyl(0.95, 0.95, 0.16, 14, rust, 6.8, 3.15, bz, root);         // top band
     mkCyl(0.95, 0.95, 0.16, 14, rust, 6.8, 0.22, bz, root);         // bottom band
-    // smokestack
-    mkCyl(0.18, 0.18, 1.4, 10, darkSteel, 6.8, 3.85, bz, root);
+    // smokestack（高度收進牆高 4.4 以內，避免突出牆沿）
+    mkCyl(0.18, 0.18, 1.2, 10, darkSteel, 6.8, 3.75, bz, root);
     // 爐門 + 橙色發光內窗（朝向廳內西側）
     mkBox(0.08, 0.6, 0.5, boilerMat, 5.95, 0.9, bz, root);
     const furnace = new THREE.Mesh(new THREE.CircleGeometry(0.18, 12), furnaceGlowMat);

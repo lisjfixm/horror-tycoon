@@ -22,6 +22,10 @@ import type {
   VenueThemeId,
 } from './types';
 
+/** 防禦：存檔缺欄位或壞型別時回落空字串陣列，避免成就／里程碑 check 解引用崩潰 */
+const asStringArray = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+
 export const THEME_PORTAL_COLORS: Record<
   VenueThemeId,
   { hex: number; css: string; label: string }
@@ -1752,14 +1756,14 @@ export const MILESTONES: MilestoneDef[] = [
     title: '初試停工改裝',
     description: '利用空檔或停工完成任一項硬體或引導升級。',
     rewardCash: 400,
-    check: (s) => s.purchasedUpgrades.length >= 1,
+    check: (s) => asStringArray(s.purchasedUpgrades).length >= 1,
   },
   {
     id: 'ms_unlock_linen',
     title: '擴建窄道側房',
     description: '解鎖「雜物間 / 布草房」，打造高壓狹窄動線。',
     rewardCash: 650,
-    check: (s) => s.purchasedUpgrades.includes('scare_linen_room'),
+    check: (s) => asStringArray(s.purchasedUpgrades).includes('scare_linen_room'),
   },
   {
     id: 'ms_rep_60',
@@ -1773,7 +1777,7 @@ export const MILESTONES: MilestoneDef[] = [
     title: '開拓周邊副業',
     description: '建置出口紀念品與飲料販售台，建立多元金錢循環。',
     rewardCash: 900,
-    check: (s) => s.purchasedUpgrades.includes('biz_souvenir'),
+    check: (s) => asStringArray(s.purchasedUpgrades).includes('biz_souvenir'),
   },
   {
     id: 'ms_brand_ready',
@@ -1795,7 +1799,7 @@ export const MILESTONES: MilestoneDef[] = [
     description: '於停屍間、古宅深院或地下實驗室安裝任一項專屬升級。',
     rewardCash: 1200,
     check: (s) =>
-      s.purchasedUpgrades.some((id) =>
+      asStringArray(s.purchasedUpgrades).some((id) =>
         id.startsWith('morgue_') || id.startsWith('manor_') || id.startsWith('lab_'),
       ),
   },
@@ -1808,7 +1812,7 @@ MILESTONES.push(
     title: '旗艦硬體收藏家',
     description: '累計安裝 18 項以上場館專屬硬體或機關升級。',
     rewardCash: 3500,
-    check: (state) => state.purchasedUpgrades.length >= 18,
+    check: (state) => asStringArray(state.purchasedUpgrades).length >= 18,
   },
   {
     id: 'milestone_tech_pioneer',
@@ -1837,7 +1841,7 @@ MILESTONES.push(
     description: '為 06 廢棄地鐵站安裝 3 項以上專屬硬體升級。',
     rewardCash: 5000,
     check: (state) =>
-      state.purchasedUpgrades.filter((id) => id.startsWith('subway_')).length >= 3,
+      asStringArray(state.purchasedUpgrades).filter((id) => id.startsWith('subway_')).length >= 3,
   },
   {
     id: 'milestone_first_ascension',
@@ -1866,7 +1870,7 @@ MILESTONES.push(
     description: '為 07 沉沒深海郵輪安裝 3 項以上專屬硬體升級。',
     rewardCash: 8000,
     check: (state) =>
-      state.purchasedUpgrades.filter((id) => id.startsWith('cruise_')).length >= 3,
+      asStringArray(state.purchasedUpgrades).filter((id) => id.startsWith('cruise_')).length >= 3,
   },
   {
     id: 'milestone_scenario_creator',
@@ -1895,7 +1899,7 @@ MILESTONES.push(
     description: '為 08 廢棄天文觀測塔安裝 3 項以上專屬硬體升級。',
     rewardCash: 12000,
     check: (state) =>
-      state.purchasedUpgrades.filter((id) => id.startsWith('obs_')).length >= 3,
+      asStringArray(state.purchasedUpgrades).filter((id) => id.startsWith('obs_')).length >= 3,
   },
   {
     id: 'ms_v20_vip_pass',
@@ -2423,7 +2427,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     title: '硬體改裝狂人',
     description: '於各館累計安裝達 10 項硬體或機關升級。',
     rewardCash: 900,
-    check: (s) => s.purchasedUpgrades.length >= 10,
+    check: (s) => asStringArray(s.purchasedUpgrades).length >= 10,
   },
   {
     id: 'ach_contract_pro',
@@ -2765,9 +2769,9 @@ export const TECH_RESEARCH_CATALOG: TechResearchDef[] = [
 // === #02 3D 可點擊觸發機關熱點清單 ===
 export const INTERACTIVE_PROP_HOTSPOTS: InteractivePropHotspot[] = [
   { id: 'prop_hosp_wheelchair', venueTheme: 'hospital', name: '走廊滑動輪椅', x: 5.5, y: 0.9, z: 5.05, cooldownSeconds: 7 },
-  { id: 'prop_hosp_icu', venueTheme: 'hospital', name: '重症監護儀', x: 2.2, y: 1.2, z: -2.2, cooldownSeconds: 8 },
-  { id: 'prop_hosp_linen', venueTheme: 'hospital', name: '布草房跳臉機關', x: 8.6, y: 1.1, z: -5.4, cooldownSeconds: 9 },
-  { id: 'prop_hosp_archive', venueTheme: 'hospital', name: '檔案室終段閃光', x: 9.2, y: 1.4, z: 4.2, cooldownSeconds: 10 },
+  { id: 'prop_hosp_icu', venueTheme: 'hospital', name: '重症監護儀', x: 6.4, y: 1.2, z: -4.2, cooldownSeconds: 8 },
+  { id: 'prop_hosp_linen', venueTheme: 'hospital', name: '布草房跳臉機關', x: 13.15, y: 1.1, z: 5.1, cooldownSeconds: 9 },
+  { id: 'prop_hosp_archive', venueTheme: 'hospital', name: '檔案室終段閃光', x: 8.55, y: 1.4, z: -4.4, cooldownSeconds: 10 },
   { id: 'prop_morgue_cabinet', venueTheme: 'morgue', name: '07 號氣動停屍櫃', x: -3.8, y: 1.2, z: -4.5, cooldownSeconds: 8 },
   { id: 'prop_morgue_autopsy', venueTheme: 'morgue', name: '法醫無影燈頻閃', x: 2.5, y: 2.2, z: -6.2, cooldownSeconds: 9 },
   { id: 'prop_manor_shrine', venueTheme: 'manor', name: '中堂祠堂油燈陣', x: 0.0, y: 1.3, z: -6.5, cooldownSeconds: 8 },

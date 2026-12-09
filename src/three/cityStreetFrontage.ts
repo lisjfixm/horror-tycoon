@@ -106,7 +106,7 @@ export class CityStreetFrontage {
       roughness: 0.72,
       metalness: 0.2,
     });
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 1.55), awningMat);
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 1.55), awningMat);
     awning.position.set(-3.2, 2.78, 25.82);
     awning.rotation.x = 0.18;
     this.group.add(awning);
@@ -118,11 +118,11 @@ export class CityStreetFrontage {
       roughness: 0.35,
     });
     const signBox = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.65, 0.56), this.signMat);
-    signBox.position.set(-1.55, 2.55, 25.55);
+    signBox.position.set(-1.64, 2.55, 25.78);
     this.group.add(signBox);
 
     this.signGlowLight = new THREE.PointLight(0x22e3a8, 4, 8, 1.5);
-    this.signGlowLight.position.set(-1.55, 2.55, 26.2);
+    this.signGlowLight.position.set(-1.64, 2.55, 26.2);
     this.group.add(this.signGlowLight);
 
     // 3. Adjacent City Buildings flanking the narrow doorway
@@ -208,7 +208,7 @@ export class CityStreetFrontage {
       tower.position.set(tx, th / 2 - 0.2, 36.2);
       this.group.add(tower);
       const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), beaconMat);
-      beacon.position.set(tx, th + 0.05, 36.2);
+      beacon.position.set(tx, th - 0.09, 36.2);
       this.group.add(beacon);
     }
 
@@ -396,7 +396,7 @@ export class CityStreetFrontage {
       new THREE.BoxGeometry(2.1, 2.2, 0.16),
       new THREE.MeshStandardMaterial({ color: 0x16121e, emissive: 0xf59e0b, emissiveIntensity: 0.45, roughness: 0.4 }),
     );
-    wallBack.position.set(0.6, 1.15, 25.58);
+    wallBack.position.set(0.6, 1.15, 25.63);
     this.photoSpotGroup.add(wallBack);
     this.photoSpotGroup.visible = false;
     this.group.add(this.photoSpotGroup);
@@ -419,7 +419,7 @@ export class CityStreetFrontage {
     this.group.add(this.taxiStandGroup);
 
     this.ledTickerMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(3.5, 0.18, 0.08),
+      new THREE.BoxGeometry(2.8, 0.18, 0.08),
       new THREE.MeshStandardMaterial({ color: 0x0b1613, emissive: 0x34d399, emissiveIntensity: 1.1 }),
     );
     this.ledTickerMesh.position.set(-3.2, 3.12, 25.56);

@@ -39,6 +39,10 @@ export const BRANCH_TEMPLATES: { id: string; name: string; city: string; theme: 
 export const FOLLOWER_PER_HIGHLIGHT: [number, number] = [3, 8];
 /** 主播直播：完場高滿意度單客抖內基額 */
 export const TIP_PER_GUEST = 12;
+/** 主播直播：每個精彩鏡頭額外抖內（禮金與嚇得程度掛鉤） */
+export const TIP_PER_HIGHLIGHT = 6;
+/** 主播直播：冷場每位在場主播掉粉數 */
+export const FOLLOWER_LOSS_PER_BAD = 2;
 /** 主播直播：冷場／崩潰差評聲譽小降 */
 export const BAD_REVIEW_REP_DROP = 2;
 /** 主播直播：高滿意度門檻（0..100） */
@@ -254,10 +258,15 @@ export function purchaseVipCard(
   state: GameState,
   memberId: string,
 ): { nextState: GameState; ok: boolean; error?: string; member?: VipMember } {
-  if (state.vipMembers.some((v) => v.id === memberId)) {
+  const vipMembers = Array.isArray(state.vipMembers) ? state.vipMembers : [];
+  if (typeof memberId !== 'string' || memberId.trim() === '') {
+    return { nextState: state, ok: false, error: '旅客資料無效' };
+  }
+  if (vipMembers.some((v) => v.id === memberId)) {
     return { nextState: state, ok: false, error: '該旅客已是 VIP 會員' };
   }
-  if (state.cash < VIP_CARD_COST) {
+  const cash = finite(state.cash, 0);
+  if (cash < VIP_CARD_COST) {
     return { nextState: state, ok: false, error: `資金不足（需 $${VIP_CARD_COST}）` };
   }
   const companions =
@@ -272,8 +281,8 @@ export function purchaseVipCard(
   return {
     nextState: {
       ...state,
-      cash: state.cash - VIP_CARD_COST,
-      vipMembers: [...state.vipMembers, member],
+      cash: cash - VIP_CARD_COST,
+      vipMembers: [...vipMembers, member],
     },
     ok: true,
     member,
@@ -288,22 +297,24 @@ export function placeAdTier(
   tier: 0 | 1 | 2 | 3,
 ): { nextState: GameState; ok: boolean; error?: string } {
   if (!AD_TIER_IDS.includes(tier)) return { nextState: state, ok: false, error: '無效的廣告檔次' };
+  const ads = state.ads ?? createInitialV16Fields().ads;
   const cost = AD_TIER_COSTS[tier];
-  if (tier !== 0 && state.cash < cost) {
+  const cash = finite(state.cash, 0);
+  if (tier !== 0 && cash < cost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${cost.toLocaleString()}）` };
   }
   const reporterRisk = tier === 0 ? 0 : AD_TIER_REPORTER_RISK[tier];
-  const ads: AdCampaignState = {
+  const nextAds: AdCampaignState = {
     tier,
-    forumAd: state.ads.forumAd,
-    spentTotal: state.ads.spentTotal + cost,
-    reporterRisk: Math.max(state.ads.reporterRisk, reporterRisk),
+    forumAd: ads.forumAd,
+    spentTotal: nonNegFinite(ads.spentTotal, 0) + cost,
+    reporterRisk: Math.max(ads.reporterRisk, reporterRisk),
   };
   return {
     nextState: {
       ...state,
-      cash: tier === 0 ? state.cash : state.cash - cost,
-      ads,
+      cash: tier === 0 ? cash : cash - cost,
+      ads: nextAds,
     },
     ok: true,
   };
@@ -311,20 +322,22 @@ export function placeAdTier(
 
 /** 切換靈異論壇廣告；與一般廣告並存；現金不足不可投放 */
 export function toggleForumAd(state: GameState): { nextState: GameState; ok: boolean; error?: string } {
-  if (state.ads.forumAd) {
+  const ads = state.ads ?? createInitialV16Fields().ads;
+  if (ads.forumAd) {
     return {
-      nextState: { ...state, ads: { ...state.ads, forumAd: false } },
+      nextState: { ...state, ads: { ...ads, forumAd: false } },
       ok: true,
     };
   }
-  if (state.cash < FORUM_AD_COST) {
+  const cash = finite(state.cash, 0);
+  if (cash < FORUM_AD_COST) {
     return { nextState: state, ok: false, error: `資金不足（需 $${FORUM_AD_COST}）` };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - FORUM_AD_COST,
-      ads: { ...state.ads, forumAd: true, spentTotal: state.ads.spentTotal + FORUM_AD_COST },
+      cash: cash - FORUM_AD_COST,
+      ads: { ...ads, forumAd: true, spentTotal: nonNegFinite(ads.spentTotal, 0) + FORUM_AD_COST },
     },
     ok: true,
   };
@@ -334,7 +347,7 @@ export function toggleForumAd(state: GameState): { nextState: GameState; ok: boo
 
 /** 主店累計營收是否達解鎖門檻 */
 export function canUnlockBranch(state: GameState): boolean {
-  return state.totalEarned >= BRANCH_UNLOCK_EARNINGS;
+  return Math.max(0, finite(state.totalEarned, 0)) >= BRANCH_UNLOCK_EARNINGS;
 }
 
 /** 開分店：須達累計營收門檻；建立空駐店編制，被動淨收入依型態 */
@@ -344,7 +357,8 @@ export function unlockBranch(
 ): { nextState: GameState; ok: boolean; error?: string; branch?: BranchState } {
   const template = BRANCH_TEMPLATES.find((t) => t.id === templateId);
   if (!template) return { nextState: state, ok: false, error: '無效的分店型態' };
-  if (state.branches.some((b) => b.id === templateId)) {
+  const branches = Array.isArray(state.branches) ? state.branches : [];
+  if (branches.some((b) => b.id === templateId)) {
     return { nextState: state, ok: false, error: '該分店已開設' };
   }
   if (!canUnlockBranch(state)) {
@@ -361,29 +375,37 @@ export function unlockBranch(
     nightsRun: 0,
   };
   return {
-    nextState: { ...state, branches: [...state.branches, branch] },
+    nextState: { ...state, branches: [...branches, branch] },
     ok: true,
     branch,
   };
 }
 
-/** 指派員工駐店；同一員工不可重複指派到同一分店 */
+/** 指派員工駐店；同一員工不可重複指派到同一分店，也不可跨分店重複駐店 */
 export function assignBranchStaff(
   state: GameState,
   branchId: string,
   staffId: string,
 ): { nextState: GameState; ok: boolean; error?: string } {
-  const branch = state.branches.find((b) => b.id === branchId);
+  const branches = Array.isArray(state.branches) ? state.branches : [];
+  const branch = branches.find((b) => b.id === branchId);
   if (!branch || !branch.unlocked) return { nextState: state, ok: false, error: '找不到該分店' };
-  const member = state.staff.find((s) => s.id === staffId);
+  const staff = Array.isArray(state.staff) ? state.staff : [];
+  const member = staff.find((s) => s.id === staffId);
   if (!member) return { nextState: state, ok: false, error: '找不到該員工' };
+  if (member.quit) return { nextState: state, ok: false, error: '該員工已遞辭，無法指派駐店' };
+  if (member.resting) return { nextState: state, ok: false, error: '該員工正在休息，無法指派駐店' };
   if (branch.staffIds.includes(staffId)) {
     return { nextState: state, ok: false, error: '該員工已駐店' };
   }
-  const branches = state.branches.map((b) =>
+  const alreadyAssigned = branches.some((b) => b.staffIds.includes(staffId));
+  if (alreadyAssigned) {
+    return { nextState: state, ok: false, error: '該員工已派駐其他分店' };
+  }
+  const nextBranches = branches.map((b) =>
     b.id === branchId ? { ...b, staffIds: [...b.staffIds, staffId] } : b,
   );
-  return { nextState: { ...state, branches }, ok: true };
+  return { nextState: { ...state, branches: nextBranches }, ok: true };
 }
 
 /** 撤回駐店員工（調度回主店） */
@@ -392,7 +414,7 @@ export function removeBranchStaff(
   branchId: string,
   staffId: string,
 ): { nextState: GameState; ok: boolean } {
-  const branches = state.branches.map((b) =>
+  const branches = (Array.isArray(state.branches) ? state.branches : []).map((b) =>
     b.id === branchId ? { ...b, staffIds: b.staffIds.filter((id) => id !== staffId) } : b,
   );
   return { nextState: { ...state, branches }, ok: true };
@@ -413,9 +435,11 @@ export function studentPartyVerdict(troublemakerScared: boolean): 'satisfied' | 
 /** 1B 記者偷拍得手判定：保安跟監與廣告引流降低得手機率；回傳 0..1 得手機率 */
 export function reporterSnatchChance(securityLevel: number, adsTier: number): number {
   let chance = 0.45;
-  chance -= Math.min(0.3, securityLevel * 0.08);
-  if (adsTier >= 2) chance -= 0.1; // 人流注意力被廣告引開
-  return Math.max(0.05, Math.min(0.9, chance));
+  const security = Math.max(0, finite(securityLevel, 0));
+  const tier = Math.max(0, finite(adsTier, 0));
+  chance -= Math.min(0.3, security * 0.08);
+  if (tier >= 2) chance -= 0.1; // 人流注意力被廣告引開
+  return Math.max(0.05, Math.min(0.9, Number.isFinite(chance) ? chance : 0.45));
 }
 
 // === 特殊客群到場抽樣（純函式，便於測試重現）===
@@ -455,19 +479,21 @@ export function planSpecialGuests(
   sessionNumber: number,
   ctx: SpecialPartyContext,
 ): { plans: (SpecialGuestPlan | null)[]; nextSeed: number } {
-  const plans: (SpecialGuestPlan | null)[] = new Array(count).fill(null);
+  const safeCount = Math.max(0, Math.round(finite(count, 0)));
+  const safeSession = Math.max(0, Math.round(finite(sessionNumber, 0)));
+  const plans: (SpecialGuestPlan | null)[] = new Array(safeCount).fill(null);
   const rng = makeRng(seed);
   const occupied = new Set<number>();
 
   const pickIndex = (): number => {
-    for (let tries = 0; tries < count * 3; tries++) {
-      const idx = Math.floor(rng() * count);
+    for (let tries = 0; tries < safeCount * 3; tries++) {
+      const idx = Math.floor(rng() * safeCount);
       if (!occupied.has(idx)) {
         occupied.add(idx);
         return idx;
       }
     }
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < safeCount; i++) {
       if (!occupied.has(i)) {
         occupied.add(i);
         return i;
@@ -476,7 +502,7 @@ export function planSpecialGuests(
     return -1;
   };
 
-  if (count > 0 && sessionNumber >= 3) {
+  if (safeCount > 0 && safeSession >= 3) {
     // 1A 靈媒：低機率單名
     if (rng() < 0.18) {
       const idx = pickIndex();
@@ -502,11 +528,11 @@ export function planSpecialGuests(
     }
     // 1D 學生團：連續數名同團，其中一名為刺頭
     if (rng() < 0.3) {
-      const partySize = Math.min(count - occupied.size, STUDENT_PARTY_SIZE[0] + Math.floor(rng() * (STUDENT_PARTY_SIZE[1] - STUDENT_PARTY_SIZE[0] + 1)));
+      const partySize = Math.max(0, Math.min(safeCount - occupied.size, STUDENT_PARTY_SIZE[0] + Math.floor(rng() * (STUDENT_PARTY_SIZE[1] - STUDENT_PARTY_SIZE[0] + 1))));
       if (partySize >= 2) {
-        const partyId = `party_${sessionNumber}_${Math.floor(rng() * 1000)}`;
+        const partyId = `party_${safeSession}_${Math.floor(rng() * 1000)}`;
         const troubleIdx = pickIndex();
-        const troublemakerId = troubleIdx >= 0 ? `g_${sessionNumber}_${troubleIdx}` : undefined;
+        const troublemakerId = troubleIdx >= 0 ? `g_${safeSession}_${troubleIdx}` : undefined;
         if (troubleIdx >= 0) {
           plans[troubleIdx] = { segment: 'night_student', partyId, troublemakerId };
         }
@@ -530,20 +556,26 @@ interface StreamOutcome {
   streamerCount: number;
   badReviews: number;
   tipRevenue: number;
+  followerLoss: number;
 }
 
 function evaluateStream(guests: GuestState[], satisfaction: number, wasForcedStop: boolean): StreamOutcome {
-  const streamers = guests.filter((g) => g.streamer || g.segment === 'influencer');
-  if (streamers.length === 0) return { highlights: 0, streamerCount: 0, badReviews: 0, tipRevenue: 0 };
-  if (wasForcedStop) return { highlights: 0, streamerCount: streamers.length, badReviews: 0, tipRevenue: 0 };
+  const list = Array.isArray(guests) ? guests : [];
+  const streamers = list.filter((g) => g && (g.streamer || g.segment === 'influencer'));
+  if (streamers.length === 0) return { highlights: 0, streamerCount: 0, badReviews: 0, tipRevenue: 0, followerLoss: 0 };
+  if (wasForcedStop) return { highlights: 0, streamerCount: streamers.length, badReviews: 0, tipRevenue: 0, followerLoss: 0 };
 
-  const highlights = streamers.reduce((acc, g) => acc + Math.min(3, g.scareCount), 0);
-  const satisfied = satisfaction >= STREAM_SATISFACTION_OK;
+  const highlights = streamers.reduce((acc, g) => acc + Math.min(3, Math.max(0, finite(g.scareCount, 0))), 0);
+  const satisfied = finite(satisfaction, 0) >= STREAM_SATISFACTION_OK;
   if (!satisfied) {
-    return { highlights, streamerCount: streamers.length, badReviews: 1, tipRevenue: 0 };
+    // 冷場：差評依在場主播數縮放，並流失少量粉絲
+    const badReviews = Math.min(3, Math.max(1, streamers.length));
+    const followerLoss = streamers.length * FOLLOWER_LOSS_PER_BAD;
+    return { highlights, streamerCount: streamers.length, badReviews, tipRevenue: 0, followerLoss };
   }
-  const tipRevenue = streamers.length * TIP_PER_GUEST;
-  return { highlights, streamerCount: streamers.length, badReviews: 0, tipRevenue };
+  // 精彩鏡頭越多抖內越高：人數基礎 + 鏡頭加成
+  const tipRevenue = streamers.length * TIP_PER_GUEST + highlights * TIP_PER_HIGHLIGHT;
+  return { highlights, streamerCount: streamers.length, badReviews: 0, tipRevenue, followerLoss: 0 };
 }
 
 /**
@@ -557,23 +589,33 @@ export function applyV16SettlementEffects(
 ): GameState {
   let next: GameState = { ...state };
 
+  // --- 基礎欄位守門：非有限值回落 0，陣列缺省為空 ---
+  const guests = Array.isArray(state.guests) ? state.guests : [];
+  next.followers = nonNegFinite(next.followers, 0);
+  next.streamRevenue = nonNegFinite(next.streamRevenue, 0);
+  next.badReviewCount = nonNegInt(next.badReviewCount, 0);
+  next.reputation = Math.max(0, Math.min(100, finite(next.reputation, 0)));
+  report.satisfaction = Math.max(0, Math.min(100, finite(report.satisfaction, 0)));
+  report.souvenirRevenue = nonNegFinite(report.souvenirRevenue, 0);
+  report.netProfit = finite(report.netProfit, 0);
+
   // --- 主播直播與粉絲經濟 ---
-  const stream = evaluateStream(state.guests, report.satisfaction, wasForcedStop);
+  const stream = evaluateStream(guests, report.satisfaction, wasForcedStop);
   if (stream.streamerCount > 0) {
     const followerGain = stream.highlights * Math.floor(
       (FOLLOWER_PER_HIGHLIGHT[0] + FOLLOWER_PER_HIGHLIGHT[1]) / 2,
     );
     next = {
       ...next,
-      followers: next.followers + followerGain,
+      followers: Math.max(0, next.followers + followerGain - stream.followerLoss),
       streamRevenue: next.streamRevenue + stream.tipRevenue,
       badReviewCount: next.badReviewCount + stream.badReviews,
     };
     if (stream.tipRevenue > 0) {
       report.souvenirRevenue += stream.tipRevenue;
       report.netProfit += stream.tipRevenue;
-      next.cash = next.cash + stream.tipRevenue;
-      next.totalEarned = next.totalEarned + stream.tipRevenue;
+      next.cash = finite(next.cash, 0) + stream.tipRevenue;
+      next.totalEarned = finite(next.totalEarned, 0) + stream.tipRevenue;
     }
     if (stream.badReviews > 0) {
       next.reputation = Math.max(0, next.reputation - BAD_REVIEW_REP_DROP);
@@ -583,23 +625,23 @@ export function applyV16SettlementEffects(
   // --- 4B VIP 晚間更新 ---
   if (!wasForcedStop) {
     const scaredVipIds = new Set(
-      state.guests.filter((g) => g.segment === 'vip' && g.scareCount > 0).map((g) => g.id),
+      guests.filter((g) => g.segment === 'vip' && finite(g.scareCount, 0) > 0).map((g) => g.id),
     );
     const survivors: VipMember[] = [];
     let vipRenewalCash = 0;
-    for (const member of next.vipMembers) {
-      const nightsActive = member.nightsActive + 1;
+    for (const member of Array.isArray(next.vipMembers) ? next.vipMembers : []) {
+      const nightsActive = nonNegInt(member.nightsActive, 0) + 1;
       if (scaredVipIds.has(member.id)) {
         // 被嚇視為值回票價：主動續卡，未嚇晚數歸零
         survivors.push({
           ...member,
           nightsActive,
           unscaredNights: 0,
-          renewals: member.renewals + 1,
+          renewals: nonNegInt(member.renewals, 0) + 1,
         });
         vipRenewalCash += VIP_CARD_COST;
       } else {
-        const unscaredNights = member.unscaredNights + 1;
+        const unscaredNights = nonNegInt(member.unscaredNights, 0) + 1;
         if (unscaredNights >= VIP_UNSCARED_LIMIT) {
           // 連續 3 晚未嚇 → 退卡離隊並留負評（不保留在列表）
           next.badReviewCount = next.badReviewCount + 1;
@@ -611,31 +653,32 @@ export function applyV16SettlementEffects(
     }
     next = { ...next, vipMembers: survivors };
     if (vipRenewalCash > 0) {
-      next.cash = next.cash + vipRenewalCash;
-      next.totalEarned = next.totalEarned + vipRenewalCash;
+      next.cash = finite(next.cash, 0) + vipRenewalCash;
+      next.totalEarned = finite(next.totalEarned, 0) + vipRenewalCash;
     }
   }
 
   // --- 4D 分店被動收入（不受主店午夜事件／停業連鎖波及）---
   let branchIncome = 0;
-  next.branches = next.branches.map((b) => {
+  next.branches = (Array.isArray(next.branches) ? next.branches : []).map((b) => {
     if (!b.unlocked) return b;
-    branchIncome += b.nightlyIncome;
-    return { ...b, nightsRun: b.nightsRun + 1 };
+    branchIncome += nonNegFinite(b.nightlyIncome, 0);
+    return { ...b, nightsRun: nonNegInt(b.nightsRun, 0) + 1 };
   });
   if (branchIncome > 0) {
-    report.franchiseRevenue = (report.franchiseRevenue ?? 0) + branchIncome;
+    report.franchiseRevenue = nonNegFinite(report.franchiseRevenue ?? 0, 0) + branchIncome;
     report.netProfit += branchIncome;
-    next.cash = next.cash + branchIncome;
-    next.totalEarned = next.totalEarned + branchIncome;
+    next.cash = finite(next.cash, 0) + branchIncome;
+    next.totalEarned = finite(next.totalEarned, 0) + branchIncome;
   }
 
   // --- 4C 廣告風險緩慢衰減 ---
+  const ads = next.ads ?? createInitialV16Fields().ads;
   next = {
     ...next,
     ads: {
-      ...next.ads,
-      reporterRisk: Math.max(0, next.ads.reporterRisk - 0.01),
+      ...ads,
+      reporterRisk: Math.max(0, clampNum(ads.reporterRisk, 0, 0, 1) - 0.01),
     },
   };
 

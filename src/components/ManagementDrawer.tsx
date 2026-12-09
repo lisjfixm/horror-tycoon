@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useDialogFocus } from './useDialogFocus';
 import {
   ACHIEVEMENTS,
   CHALLENGE_CONTRACTS,
@@ -167,6 +168,7 @@ interface ManagementDrawerProps {
   onRemoveBranchStaff: (branchId: string, staffId: string) => void;
   onSaveSlot: (slotId: 2 | 3 | 4) => void;
   onLoadSlot: (slotId: 1 | 2 | 3 | 4) => void;
+  onUnlockAll?: () => void;
 }
 
 const CATEGORY_TABS: { id: UpgradeCategory; label: string }[] = [
@@ -276,11 +278,13 @@ export function ManagementDrawer({
   onRemoveBranchStaff,
   onSaveSlot,
   onLoadSlot,
+  onUnlockAll,
 }: ManagementDrawerProps) {
   const [upgradeCat, setUpgradeCat] = useState<UpgradeCategory>('atmosphere');
   const [upgradeVenue, setUpgradeVenue] = useState<VenueThemeId>(state.activeVenue ?? 'hospital');
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
+  const panelRef = useDialogFocus<HTMLDivElement>(activeTab != null);
 
   // m-02: 外部切館、讀檔後同步 drawer 內部升級樹所選分館
   useEffect(() => {
@@ -319,8 +323,8 @@ export function ManagementDrawer({
       : (state.expansionRuns?.[selectedVenue]?.status ?? 'running');
   const selectedVenueHasGuests =
     selectedVenue === 'hospital'
-      ? state.guests.some((g) => !g.exited)
-      : Boolean(state.expansionRuns?.[selectedVenue]?.guests.some((g) => !g.exited));
+      ? (state.guests ?? []).some((g) => !g.exited)
+      : Boolean((state.expansionRuns?.[selectedVenue]?.guests ?? []).some((g) => !g.exited));
   const isHardwareLocked =
     selectedVenueStatus !== 'construction' &&
     (selectedVenueStatus !== 'intermission' || selectedVenueHasGuests);
@@ -331,7 +335,7 @@ export function ManagementDrawer({
   );
 
   const titleMap: Record<Exclude<DrawerTab, null>, string> = {
-    upgrades: `${VENUE_META[selectedVenue].shortName} — 升級科技樹`,
+    upgrades: `${VENUE_META[selectedVenue]?.shortName ?? selectedVenue} — 升級科技樹`,
     staff: '演藝人員排班、檔期行銷與設備保養',
     empire: '帝國策略 — 配電、融資、研發、劇本與同城競品',
     v3hub: '商業中心 — 企業定存、文創補助、金嚇獎、香氛與封院秘辛',
@@ -353,8 +357,14 @@ export function ManagementDrawer({
       role="dialog"
       aria-modal="true"
       aria-label={titleMap[activeTab]}
+      onClick={onClose}
     >
-      <div className="hud-glass hud-modal-in w-full max-w-5xl max-h-[86vh] flex flex-col rounded-xl border border-[#2e483f] overflow-hidden">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        className="hud-glass hud-modal-in w-full max-w-5xl max-h-[86vh] flex flex-col rounded-xl border border-[#2e483f] overflow-hidden outline-none"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-3.5 border-b border-[#1f302a]">
           <div>
@@ -368,7 +378,7 @@ export function ManagementDrawer({
               <span
                 className={
                   metrics.balanceStatus === '剛好'
-                    ? 'text-[#4ade80]'
+                    ? 'text-[#6ee7b7]'
                     : metrics.balanceStatus === '太嚇'
                       ? 'text-[#f87171]'
                       : 'text-[#fbbf24]'
@@ -390,7 +400,11 @@ export function ManagementDrawer({
 
         {/* v18.0 Quick In-Drawer Tab Switcher Strip */}
         {onSelectTab && (
-          <div className="flex items-center gap-1 px-4 py-2 border-b border-[#192823] bg-[#0a110f]/75 overflow-x-auto no-scrollbar shrink-0">
+          <div
+            role="tablist"
+            aria-label="面板分頁切換"
+            className="flex items-center gap-1 px-4 py-2 border-b border-[#192823] bg-[#0a110f]/75 overflow-x-auto no-scrollbar shrink-0"
+          >
             {(
               [
                 ['upgrades', '升級樹'],
@@ -404,13 +418,15 @@ export function ManagementDrawer({
                 ['v11studio', '劇本工坊'],
                 ['v15grand', `200擴展 (${state.v15?.ownedIds?.length ?? 0}/200)`],
                 ['operations', `經營 (領路Lv.${state.usherEscortLevel ?? 0})`],
-                ['reports', `報表 (${state.reports.length})`],
+                ['reports', `報表 (${(state.reports ?? []).length})`],
                 ['saves', '存檔管理'],
               ] as const
             ).map(([tabId, label]) => (
               <button
                 key={tabId}
                 type="button"
+                role="tab"
+                aria-selected={activeTab === tabId}
                 onClick={() => onSelectTab(tabId)}
                 className={`hud-btn-press px-2.5 py-1 rounded-md text-[11px] whitespace-nowrap ${
                   activeTab === tabId
@@ -436,7 +452,7 @@ export function ManagementDrawer({
           return (
             <div className={`px-6 py-2 text-xs border-b flex items-center gap-2 ${barCls}`}>
               <span className="font-semibold shrink-0">顧問建議：</span>
-              <span className="truncate">{tip.text}</span>
+              <span className="truncate min-w-0">{tip.text}</span>
             </div>
           );
         })()}
@@ -448,15 +464,17 @@ export function ManagementDrawer({
             <>
               {/* v0.7 Per-Venue Upgrade Tree Switcher */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div role="radiogroup" aria-label="升級樹分館選擇" className="flex flex-wrap items-center gap-1.5">
                   {VENUE_ORDER.map((themeId) => {
-                    const meta = VENUE_META[themeId];
+                    const meta = VENUE_META[themeId] ?? VENUE_META.hospital;
                     const unlocked = (state.unlockedVenues ?? ['hospital']).includes(themeId);
                     const active = selectedVenue === themeId;
                     return (
                       <button
                         key={themeId}
                         type="button"
+                        role="radio"
+                        aria-checked={active}
                         disabled={!unlocked}
                         onClick={() => setUpgradeVenue(themeId)}
                         className={`hud-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium border transition-colors ${
@@ -568,7 +586,11 @@ export function ManagementDrawer({
                     return (
                       <div key={sl.id} className="p-2.5 rounded border border-[#1d2e28] bg-[#0c1412] flex items-center justify-between gap-2">
                         <span className="text-xs text-[#dce7e2]">{sl.label}</span>
-                        <div className="flex items-center gap-1">
+                        <div
+                          role="radiogroup"
+                          aria-label={`${sl.label} 流派模式`}
+                          className="flex items-center gap-1"
+                        >
                           {(
                             [
                               { m: 'scare', lbl: '驚嚇' },
@@ -579,12 +601,14 @@ export function ManagementDrawer({
                             <button
                               key={opt.m}
                               type="button"
+                              role="radio"
+                              aria-checked={curMode === opt.m}
                               disabled={isHardwareLocked}
                               onClick={() => onSetPropSlot(sl.id, opt.m)}
                               className={`hud-btn-press px-2 py-0.5 rounded text-[10px] border transition-colors ${
                                 curMode === opt.m
                                   ? 'bg-[#214237] text-[#6ee7b7] border-[#34d399]/70 font-semibold'
-                                  : 'bg-[#121c19] text-[#8ba49b] border-[#20302b] disabled:opacity-50'
+                                  : 'bg-[#121c19] text-[#8ba49b] border-[#20302b] disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e]'
                               }`}
                             >
                               {opt.lbl}
@@ -600,10 +624,10 @@ export function ManagementDrawer({
               {/* Upgrade Cards Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {visibleUpgrades.map((up) => {
-                  const owned = state.purchasedUpgrades.includes(up.id);
+                  const owned = (state.purchasedUpgrades ?? []).includes(up.id);
                   const check = canPurchaseUpgrade(state, up.id);
                   const isUndiscoveredSpecial =
-                    up.isSpecial && !state.discoveredSpecials.includes(up.id);
+                    up.isSpecial && !(state.discoveredSpecials ?? []).includes(up.id);
 
                   return (
                     <div
@@ -705,6 +729,7 @@ export function ManagementDrawer({
                     </button>
                     <button
                       type="button"
+                      aria-pressed={state.autoRepairEnabled}
                       onClick={onToggleAutoRepair}
                     className={`hud-btn-press px-3 py-1 rounded text-xs font-medium border transition-colors ${
                       state.autoRepairEnabled
@@ -718,7 +743,7 @@ export function ManagementDrawer({
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   {(state.unlockedVenues ?? ['hospital']).map((themeId) => {
-                    const meta = VENUE_META[themeId];
+                    const meta = VENUE_META[themeId] ?? VENUE_META.hospital;
                     const dur = Math.round(state.venueDurability?.[themeId] ?? 100);
                     return (
                       <div
@@ -744,7 +769,7 @@ export function ManagementDrawer({
                           onClick={() => onRepairVenue(themeId)}
                           className={`hud-btn-press w-full py-1 rounded text-[11px] font-medium transition-colors ${
                             dur >= 99
-                              ? 'bg-[#16211d] text-[#5e746c]'
+                              ? 'bg-[#17221e] text-[#5e746c] border border-[#22342e]'
                               : 'bg-[#1f3a31] hover:bg-[#284c40] text-[#6ee7b7]'
                           }`}
                         >
@@ -783,15 +808,15 @@ export function ManagementDrawer({
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div>
+                          <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                              <span className="text-sm font-semibold text-[#eef5f2]">{def.name}</span>
+                              <span className="text-sm font-semibold text-[#eef5f2] truncate">{def.name}</span>
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#182923] text-[#7dd3fc]">
                                 {def.role === 'actor' ? '驚嚇演員' : '設備技師'}
                               </span>
                             </div>
                             <div className="text-[11px] text-[#8ba49b] mt-0.5">
-                              {def.title} · 技能 Lv.{def.skill} · 薪資 ${def.salaryPerSession}/場
+                              {def.title} · 技能 <span className="font-mono-nums">Lv.{def.skill}</span> · 薪資 <span className="font-mono-nums">${def.salaryPerSession}/場</span>
                             </div>
                           </div>
                           {!hired && (
@@ -844,19 +869,25 @@ export function ManagementDrawer({
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-1">
+                              <div
+                                role="radiogroup"
+                                aria-label={`${hired.name} 駐館選擇`}
+                                className="flex items-center gap-1"
+                              >
                                 {(state.unlockedVenues ?? ['hospital']).map((v) => (
                                   <button
                                     key={v}
                                     type="button"
+                                    role="radio"
+                                    aria-checked={hired.assignedVenue === v}
                                     onClick={() => onAssignStaff(hired.id, v)}
                                     className={`hud-btn-press px-2 py-0.5 rounded text-[10px] border transition-colors ${
                                       hired.assignedVenue === v
                                         ? 'bg-[#214237] text-[#6ee7b7] border-[#34d399]/60'
-                                        : 'bg-[#121c19] text-[#8da59c] border-[#22342e]'
+                                        : 'bg-[#121c19] text-[#8da59c] border-[#22342e] hover:text-[#eef5f2]'
                                     }`}
                                   >
-                                    {VENUE_META[v].shortName}
+                                    {VENUE_META[v]?.shortName ?? v}
                                   </button>
                                 ))}
                               </div>
@@ -866,7 +897,7 @@ export function ManagementDrawer({
                                     type="button"
                                     disabled={hired.stamina < 15}
                                     onClick={() => onForceStaffStrike(hired.id)}
-                                    className="hud-btn-press px-2 py-1 rounded text-[11px] bg-[#2e1a14] hover:bg-[#3f231b] disabled:opacity-50 text-[#fdba74] border border-[#b45324]/70"
+                                    className="hud-btn-press px-2 py-1 rounded text-[11px] bg-[#2e1a14] hover:bg-[#3f231b] disabled:bg-[#17221e] disabled:text-[#5e746c] disabled:border-[#22342e] text-[#fdba74] border border-[#b45324]/70"
                                   >
                                     立即突襲
                                   </button>
@@ -885,7 +916,9 @@ export function ManagementDrawer({
                                 >
                                   {hired.skill >= 12
                                     ? 'Lv.12 滿等'
-                                    : `培訓 Lv.${hired.skill + 1} ($${260 + (hired.skill - 6) * 110})`}
+                                    : (
+                                      <>培訓 <span className="font-mono-nums">Lv.{hired.skill + 1} (${260 + (hired.skill - 6) * 110})</span></>
+                                    )}
                                 </button>
                                 <button
                                   type="button"
@@ -922,7 +955,11 @@ export function ManagementDrawer({
               {/* Marketing Campaigns & Guest Segments */}
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold text-[#eef5f2]">檔期行銷與目標客群投放</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div
+                  role="radiogroup"
+                  aria-label="檔期行銷活動"
+                  className="grid grid-cols-1 md:grid-cols-2 gap-3"
+                >
                   {MARKETING_CAMPAIGNS.map((camp) => {
                     const active = (state.activeCampaign ?? 'none') === camp.id;
                     const repOk = state.reputation >= camp.reputationReq;
@@ -934,7 +971,7 @@ export function ManagementDrawer({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-[#eef5f2]">{camp.name}</span>
+                          <span className="text-sm font-semibold text-[#eef5f2] truncate min-w-0">{camp.name}</span>
                           <span className="text-xs font-mono-nums text-[#f59e0b]">
                             {camp.costPerSession === 0 ? '免費' : `$${camp.costPerSession}/場`}
                           </span>
@@ -942,10 +979,12 @@ export function ManagementDrawer({
                         <p className="text-[11px] leading-relaxed text-[#a6bcb3]">{camp.description}</p>
                         <div className="flex items-center justify-between pt-1 text-[11px]">
                           <span className="text-[#7eb8a3]">
-                            主力客群：{GUEST_SEGMENTS[camp.preferredSegment].label}
+                            主力客群：{GUEST_SEGMENTS[camp.preferredSegment]?.label ?? '—'}
                           </span>
                           <button
                             type="button"
+                            role="radio"
+                            aria-checked={active}
                             disabled={!repOk || active}
                             onClick={() => onSelectCampaign(camp.id)}
                             className={`hud-btn-press px-3 py-1 rounded text-xs font-semibold transition-colors ${
@@ -953,10 +992,10 @@ export function ManagementDrawer({
                                 ? 'bg-[#f59e0b] text-[#090d0c]'
                                 : repOk
                                   ? 'bg-[#1f3a31] hover:bg-[#2a4e42] text-[#6ee7b7]'
-                                  : 'bg-[#17201d] text-[#5e746c]'
+                                  : 'bg-[#17221e] text-[#5e746c] border border-[#22342e]'
                             }`}
                           >
-                            {active ? '投放中' : repOk ? '切換檔期' : `需口碑 ${camp.reputationReq}`}
+                            {active ? '投放中' : repOk ? '切換檔期' : <>需口碑 <span className="font-mono-nums">{camp.reputationReq}</span></>}
                           </button>
                         </div>
                       </div>
@@ -987,6 +1026,7 @@ export function ManagementDrawer({
               onSelectInsurance={onSelectInsurance}
               onLaunchFestival={onLaunchFestival}
               onOpenFranchise={onOpenFranchise}
+              onUnlockAll={onUnlockAll}
             />
           )}
 
@@ -1112,7 +1152,7 @@ export function ManagementDrawer({
                           className="hud-btn-press px-3 py-1.5 rounded text-xs font-semibold bg-[#132b24] hover:bg-[#1c3e34] text-[#34d399] border border-[#34d399]/60 whitespace-nowrap"
                           title="一鍵救援迷航客、切換至瓶頸通道翼並啟動領路衝刺 (快捷鍵 V)"
                         >
-                          智慧分流優化 (V · 效率 {diag.efficiencyPct}%)
+                          智慧分流優化 (V · 效率 <span className="font-mono-nums">{diag.efficiencyPct}%</span>)
                         </button>
                         <button
                           type="button"
@@ -1124,6 +1164,7 @@ export function ManagementDrawer({
                         </button>
                         <button
                           type="button"
+                          aria-pressed={state.autoInvestAllEnabled}
                           onClick={onToggleAutoInvestAll}
                           className={`hud-btn-press px-3 py-1.5 rounded text-xs font-semibold border whitespace-nowrap ${
                             state.autoInvestAllEnabled
@@ -1141,10 +1182,10 @@ export function ManagementDrawer({
                           className={`hud-btn-press px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
                             canAfford
                               ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#0b0e0c]'
-                              : 'bg-[#1c2522] text-[#647a71] cursor-not-allowed'
+                              : 'bg-[#17221e] text-[#5e746c] border border-[#22342e] cursor-not-allowed'
                           }`}
                         >
-                          升級 {nextTier.name}（${nextTier.cost.toLocaleString()}）
+                          升級 {nextTier.name}（<span className="font-mono-nums">${nextTier.cost.toLocaleString()}</span>）
                         </button>
                       ) : (
                         <span className="px-2.5 py-1 rounded text-xs font-semibold bg-[#183329] text-[#6ee7b7]">
@@ -1156,44 +1197,52 @@ export function ManagementDrawer({
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span className="text-[#8da69c] mr-1">領路駐守優先區：</span>
-                      {(
-                        [
-                          ['all', '全三翼巡迴'],
-                          ['wing_a', 'A 翼駐守 (+4%收益)'],
-                          ['wing_b', 'B 翼駐守 (+4%收益)'],
-                          ['wing_c', 'C 翼駐守 (+4%收益)'],
-                        ] as const
-                      ).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => onSetWingFocus(id)}
-                          className={`hud-btn-press px-2 py-0.5 rounded border transition-colors ${
-                            (state.wingFocus ?? 'all') === id
-                              ? 'bg-[#223d34] text-[#eef5f2] border-[#34d399]'
-                              : 'bg-[#111917] text-[#8da69c] border-[#20322b] hover:text-[#eef5f2]'
-                          }`}
-                        >
+                      <div
+                        role="radiogroup"
+                        aria-label="領路駐守優先區"
+                        className="flex flex-wrap items-center gap-1.5"
+                      >
+                        {(
+                          [
+                            ['all', '全三翼巡迴'],
+                            ['wing_a', 'A 翼駐守 (+4%收益)'],
+                            ['wing_b', 'B 翼駐守 (+4%收益)'],
+                            ['wing_c', 'C 翼駐守 (+4%收益)'],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="radio"
+                            aria-checked={(state.wingFocus ?? 'all') === id}
+                            onClick={() => onSetWingFocus(id)}
+                            className={`hud-btn-press px-2 py-0.5 rounded border transition-colors ${
+                              (state.wingFocus ?? 'all') === id
+                                ? 'bg-[#223d34] text-[#eef5f2] border-[#34d399]'
+                                : 'bg-[#111917] text-[#8da69c] border-[#20322b] hover:text-[#eef5f2]'
+                            }`}
+                          >
                           {label}
                         </button>
-                      ))}
+                        ))}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 text-xs">
                       <div className="rounded bg-[#0e1513] border border-[#20322b] px-3 py-2">
-                        <div className="text-[10px] text-[#7f988f]">走廊通行速度</div>
+                        <div className="text-[10px] text-[#8ba59b]">走廊通行速度</div>
                         <div className={`font-mono-nums font-semibold ${curTier.level === 0 ? 'text-[#f87171]' : 'text-[#34d399]'}`}>
                           {curTier.corridorSpeedMult.toFixed(2)}x
                         </div>
                       </div>
                       <div className="rounded bg-[#0e1513] border border-[#20322b] px-3 py-2">
-                        <div className="text-[10px] text-[#7f988f]">岔口走錯路機率</div>
+                        <div className="text-[10px] text-[#8ba59b]">岔口走錯路機率</div>
                         <div className={`font-mono-nums font-semibold ${curTier.wrongTurnChance > 0 ? 'text-[#fbbf24]' : 'text-[#34d399]'}`}>
                           {Math.round(curTier.wrongTurnChance * 100)}%
                         </div>
                       </div>
                       <div className="rounded bg-[#0e1513] border border-[#20322b] px-3 py-2">
-                        <div className="text-[10px] text-[#7f988f]">累計走錯路次數</div>
+                        <div className="text-[10px] text-[#8ba59b]">累計走錯路次數</div>
                         <div className="font-mono-nums font-semibold text-[#eef5f2]">
                           {state.wrongTurnCount ?? 0} 次
                         </div>
@@ -1216,10 +1265,10 @@ export function ManagementDrawer({
                           className={`hud-btn-press px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
                             canAffordVip
                               ? 'bg-[#34d399] hover:bg-[#6ee7b7] text-[#07120e]'
-                              : 'bg-[#1c2522] text-[#647a71] cursor-not-allowed'
+                              : 'bg-[#17221e] text-[#5e746c] border border-[#22342e] cursor-not-allowed'
                           }`}
                         >
-                          升級 {nextVip.name}（${nextVip.cost.toLocaleString()}）
+                          升級 {nextVip.name}（<span className="font-mono-nums">${nextVip.cost.toLocaleString()}</span>）
                         </button>
                       ) : (
                         <span className="px-2.5 py-1 rounded text-xs font-semibold bg-[#183329] text-[#6ee7b7]">
@@ -1252,10 +1301,15 @@ export function ManagementDrawer({
                               )}
                             </div>
                             <div className="text-[#8da69c] mt-0.5">
-                              {w.venues.map((v) => VENUE_META[v].shortName).join(' / ')}
+                              {w.venues.map((v) => VENUE_META[v]?.shortName ?? v).join(' / ')}
                             </div>
                             {(() => {
-                              const live = computeWingLiveStats(state)[w.id];
+                              const live = computeWingLiveStats(state)[w.id] ?? {
+                                guestCount: 0,
+                                staffCount: 0,
+                                lostCount: 0,
+                                mastered: false,
+                              };
                               return (
                                 <div className="text-[10px] font-mono-nums text-[#7fb5a2] mt-1">
                                   客流 {live.guestCount} 人 · 執勤 {live.staffCount} 人
@@ -1290,13 +1344,13 @@ export function ManagementDrawer({
                     className="w-full accent-[#34d399]"
                   />
                   <div className="flex items-center justify-between text-xs text-[#8ea59c]">
-                    <span>建議定價：${metrics.recommendedTicketPrice}</span>
+                    <span>建議定價：<span className="font-mono-nums">${metrics.recommendedTicketPrice}</span></span>
                     <span
                       className={
                         state.ticketPrice > metrics.recommendedTicketPrice * 1.25
                           ? 'text-[#f87171]'
                           : state.ticketPrice < metrics.recommendedTicketPrice * 0.85
-                            ? 'text-[#4ade80]'
+                            ? 'text-[#6ee7b7]'
                             : 'text-[#8ba59b]'
                       }
                     >
@@ -1333,11 +1387,12 @@ export function ManagementDrawer({
                         <span className="text-xs font-medium text-[#dce7e2]">多館聯票套票（+12% 擴充館收益）</span>
                         <button
                           type="button"
+                          aria-pressed={state.comboPassEnabled}
                           onClick={onToggleComboPass}
                           className={`hud-btn-press px-2.5 py-0.5 rounded text-[11px] font-semibold border ${
                             state.comboPassEnabled
                               ? 'bg-[#214237] text-[#6ee7b7] border-[#34d399]/60'
-                              : 'bg-[#141f1c] text-[#8da59c] border-[#243731]'
+                              : 'bg-[#141f1c] text-[#8da59c] border-[#243731] hover:text-[#eef5f2]'
                           }`}
                         >
                           {state.comboPassEnabled ? '已啟用' : '未啟用'}
@@ -1349,13 +1404,14 @@ export function ManagementDrawer({
                           const vp = state.venueTicketPrices?.[v] ?? 240;
                           return (
                             <div key={v} className="flex items-center gap-2 text-[11px]">
-                              <span className="w-20 text-[#9db4ab] shrink-0">{VENUE_META[v].shortName}</span>
+                              <span className="w-20 text-[#9db4ab] shrink-0">{VENUE_META[v]?.shortName ?? v}</span>
                               <input
                                 type="range"
                                 min={100}
                                 max={600}
                                 step={10}
                                 value={vp}
+                                aria-label={`${VENUE_META[v]?.shortName ?? v} 票價`}
                                 onChange={(e) => onChangeVenueTicketPrice(v, Number(e.target.value))}
                                 className="flex-1 accent-[#34d399]"
                               />
@@ -1414,10 +1470,15 @@ export function ManagementDrawer({
                         </div>
                       </div>
                       <div className="flex items-center gap-3">
-                        <div className="inline-flex items-center gap-1">
+                        <div
+                          role="img"
+                          aria-label={`${rating.stars} 星級品牌`}
+                          className="inline-flex items-center gap-1"
+                        >
                           {[1, 2, 3, 4, 5].map((i) => (
                             <svg
                               key={i}
+                              aria-hidden="true"
                               className={`w-4 h-4 ${i <= rating.stars ? 'text-[#f59e0b]' : 'text-[#233630]'}`}
                               viewBox="0 0 24 24"
                               fill={i <= rating.stars ? 'currentColor' : 'none'}
@@ -1433,6 +1494,7 @@ export function ManagementDrawer({
                         </span>
                         <button
                           type="button"
+                          aria-pressed={state.nightmareMode}
                           onClick={onToggleNightmareMode}
                           title="開啟後門票收益 +35%，但設備耐久耗損加倍，考驗技師與中控節奏"
                           className={`hud-btn-press px-3 py-1 rounded text-xs font-semibold border transition-colors ${
@@ -1476,7 +1538,7 @@ export function ManagementDrawer({
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-[#eef5f2]">{con.title}</span>
+                                <span className="text-xs font-semibold text-[#eef5f2] truncate min-w-0">{con.title}</span>
                                 <span className="text-[11px] font-mono-nums text-[#f59e0b]">
                                   +${con.rewardCash} · 口碑 +{con.rewardReputation}
                                 </span>
@@ -1499,7 +1561,7 @@ export function ManagementDrawer({
                                       ? 'bg-[#f59e0b] text-[#090d0c]'
                                       : !activeCon
                                         ? 'bg-[#1f3a31] hover:bg-[#2a4e42] text-[#6ee7b7]'
-                                        : 'bg-[#17201d] text-[#5e746c]'
+                                        : 'bg-[#17221e] text-[#5e746c] border border-[#22342e]'
                                   }`}
                                 >
                                   {isCurrent ? '進行中' : '承接合約'}
@@ -1565,7 +1627,7 @@ export function ManagementDrawer({
                 <h3 className="text-sm font-semibold text-[#eef5f2]">主線里程碑進度</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {MILESTONES.map((ms) => {
-                    const done = state.completedMilestones.includes(ms.id);
+                    const done = (state.completedMilestones ?? []).includes(ms.id);
                     return (
                       <div
                         key={ms.id}
@@ -1629,7 +1691,7 @@ export function ManagementDrawer({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-[#eef5f2]">{v.name}</span>
+                          <span className="text-sm font-semibold text-[#eef5f2] truncate min-w-0">{v.name}</span>
                           <span
                             className={`text-[11px] font-mono-nums ${
                               unlocked ? 'text-[#34d399]' : 'text-[#8ab4a5]'
@@ -1701,7 +1763,7 @@ export function ManagementDrawer({
                                 }`}
                               >
                                 {!unlockCheck.allowed && <IconLock className="w-3.5 h-3.5" />}
-                                <span>解封啟用（${v.requiredCash.toLocaleString()}）</span>
+                                <span>解封啟用（<span className="font-mono-nums">${v.requiredCash.toLocaleString()}</span>）</span>
                               </button>
                             </>
                           )}
@@ -1718,7 +1780,7 @@ export function ManagementDrawer({
           {activeTab === 'reports' && (
             <div className="space-y-6">
               <AnalyticsPanel
-                reports={state.reports}
+                reports={state.reports ?? []}
                 reviews={state.socialReviews ?? []}
                 totalEarned={state.totalEarned}
                 totalGuestsServed={state.totalGuestsServed}
@@ -1727,15 +1789,15 @@ export function ManagementDrawer({
               <div className="space-y-4">
                 <h3 className="text-sm font-semibold text-[#eef5f2]">歷史場次結算單</h3>
                 <div className="space-y-4">
-                  {state.reports.length === 0 ? (
+                  {(state.reports ?? []).length === 0 ? (
                     <div className="flex flex-col items-center gap-2 p-8 text-center rounded border border-[#1f2f29] bg-[#101816]">
                       <IconChart className="w-6 h-6 text-[#5e746c]" />
-                      <p className="text-sm text-[#8ba59b]">
+                      <p className="text-xs text-[#8ba59b]">
                         目前尚無場次結算紀錄。請觀察當前遊客完成廢棄醫院行程後查看詳細結算單。
                       </p>
                     </div>
                   ) : (
-                state.reports.map((rep) => (
+                (state.reports ?? []).map((rep) => (
                   <div
                     key={rep.sessionNumber}
                     className="p-4 rounded border border-[#22342e] bg-[#111917] space-y-3"
@@ -1815,6 +1877,7 @@ export function ManagementDrawer({
                     <input
                       type="file"
                       accept="application/json,.json"
+                      aria-label="匯入存檔 JSON 檔案"
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];

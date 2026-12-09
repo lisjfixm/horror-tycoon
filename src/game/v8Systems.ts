@@ -221,6 +221,12 @@ export function createInitialV8State(): V8State {
   return { ownedIds: [] };
 }
 
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function migrateV8State(raw: Partial<V8State> | undefined): V8State {
   const validSet = new Set(V8_UPGRADES.map((u) => u.id));
   const ownedIds = Array.isArray(raw?.ownedIds)
@@ -246,10 +252,10 @@ export function computeV8Totals(state: GameState): {
 
   for (const u of V8_UPGRADES) {
     if (ownedSet.has(u.id)) {
-      cashPerSession += u.cashPerSession;
-      satisfactionBonus += u.satisfactionBonus;
-      wearReductionPct += u.wearReductionPct;
-      powerSavedKw += u.powerSavedKw;
+      cashPerSession += finiteNum(u.cashPerSession, 0);
+      satisfactionBonus += finiteNum(u.satisfactionBonus, 0);
+      wearReductionPct += finiteNum(u.wearReductionPct, 0);
+      powerSavedKw += finiteNum(u.powerSavedKw, 0);
     }
   }
 
@@ -276,13 +282,14 @@ export function buyV8Upgrade(
   if (owned.includes(def.id)) {
     return { nextState: state, ok: false, error: '此升級項目已安裝完成', upgrade: def };
   }
-  if (state.cash < def.cost) {
+  const cash = finiteNum(state.cash, 0);
+  if (cash < def.cost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${def.cost.toLocaleString()}）`, upgrade: def };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - def.cost,
+      cash: cash - def.cost,
       v8: { ownedIds: [...owned, def.id] },
     },
     ok: true,
@@ -302,7 +309,7 @@ export function buyV8Batch(
 
   for (const item of candidates) {
     if (boughtCount >= maxCount) break;
-    if (cur.cash < item.cost) break;
+    if (finiteNum(cur.cash, 0) < item.cost) break;
     const res = buyV8Upgrade(cur, item.id);
     if (!res.ok) break;
     cur = res.nextState;
@@ -326,7 +333,7 @@ export function buyV8CategoryAll(
   );
 
   for (const item of candidates) {
-    if (cur.cash < item.cost) break;
+    if (finiteNum(cur.cash, 0) < item.cost) break;
     const res = buyV8Upgrade(cur, item.id);
     if (!res.ok) break;
     cur = res.nextState;
@@ -346,13 +353,13 @@ export function applyV8SettlementEffects(
   const totals = computeV8Totals(state);
   if (totals.ownedCount === 0) return state;
 
-  report.souvenirRevenue += totals.cashPerSession;
-  report.netProfit += totals.cashPerSession;
-  report.satisfaction = Math.min(100, report.satisfaction + totals.satisfactionBonus);
+  report.souvenirRevenue = finiteNum(report.souvenirRevenue, 0) + totals.cashPerSession;
+  report.netProfit = finiteNum(report.netProfit, 0) + totals.cashPerSession;
+  report.satisfaction = Math.max(0, Math.min(100, finiteNum(report.satisfaction, 0) + totals.satisfactionBonus));
 
   return {
     ...state,
-    cash: state.cash + totals.cashPerSession,
-    totalEarned: state.totalEarned + totals.cashPerSession,
+    cash: finiteNum(state.cash, 0) + totals.cashPerSession,
+    totalEarned: finiteNum(state.totalEarned, 0) + totals.cashPerSession,
   };
 }

@@ -44,7 +44,7 @@ export function V8ApexPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-[#eef5f2]">
-              百項旗艦升級中心（{totals.ownedCount} / {totals.totalCount} 項 · {totals.completionPct}%）
+              百項旗艦升級中心（<span className="font-mono-nums">{totals.ownedCount}</span> / <span className="font-mono-nums">{totals.totalCount}</span> 項 · <span className="font-mono-nums">{totals.completionPct}%</span>）
             </h3>
             <p className="text-[11px] text-[#8ba59b] mt-0.5">
               涵蓋六大主題館、超頻倍速、臨街大廳、演職特訓與集團資本共 120 項永久升級
@@ -81,25 +81,25 @@ export function V8ApexPanel({
         {/* Aggregate KPI Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
           <div className="rounded bg-[#121e1a] border border-[#1f322b] px-3 py-2">
-            <div className="text-[10px] text-[#7f988f]">每場被動收益</div>
+            <div className="text-[10px] text-[#8ba59b]">每場被動收益</div>
             <div className="font-mono-nums font-semibold text-[#f59e0b]">
               +${totals.cashPerSession.toLocaleString()}
             </div>
           </div>
           <div className="rounded bg-[#121e1a] border border-[#1f322b] px-3 py-2">
-            <div className="text-[10px] text-[#7f988f]">場次滿意度加成</div>
+            <div className="text-[10px] text-[#8ba59b]">場次滿意度加成</div>
             <div className="font-mono-nums font-semibold text-[#34d399]">
               +{totals.satisfactionBonus}
             </div>
           </div>
           <div className="rounded bg-[#121e1a] border border-[#1f322b] px-3 py-2">
-            <div className="text-[10px] text-[#7f988f]">設備耗損減免</div>
+            <div className="text-[10px] text-[#8ba59b]">設備耗損減免</div>
             <div className="font-mono-nums font-semibold text-[#7dd3fc]">
               -{totals.wearReductionPct}%
             </div>
           </div>
           <div className="rounded bg-[#121e1a] border border-[#1f322b] px-3 py-2">
-            <div className="text-[10px] text-[#7f988f]">跨館節能減載</div>
+            <div className="text-[10px] text-[#8ba59b]">跨館節能減載</div>
             <div className="font-mono-nums font-semibold text-[#a78bfa]">
               -{totals.powerSavedKw} kW
             </div>
@@ -109,9 +109,15 @@ export function V8ApexPanel({
 
       {/* Category & Status Filters */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
+        <div
+          role="radiogroup"
+          aria-label="升級分類篩選"
+          className="flex flex-wrap gap-1.5"
+        >
           <button
             type="button"
+            role="radio"
+            aria-checked={selectedCategory === 'all'}
             onClick={() => setSelectedCategory('all')}
             className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
               selectedCategory === 'all'
@@ -119,7 +125,7 @@ export function V8ApexPanel({
                 : 'bg-[#121c19] text-[#8ba59b] border-[#21332c] hover:text-[#eef5f2]'
             }`}
           >
-            全部分類 ({V8_UPGRADES.length})
+            全部分類 (<span className="font-mono-nums">{V8_UPGRADES.length}</span>)
           </button>
           {V8_CATEGORIES.map((cat) => {
             const catInCategory = V8_UPGRADES.filter((u) => u.category === cat.id);
@@ -129,6 +135,8 @@ export function V8ApexPanel({
               <button
                 key={cat.id}
                 type="button"
+                role="radio"
+                aria-checked={active}
                 onClick={() => setSelectedCategory(cat.id)}
                 className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
                   active
@@ -136,13 +144,17 @@ export function V8ApexPanel({
                     : 'bg-[#121c19] text-[#8ba59b] border-[#21332c] hover:text-[#eef5f2]'
                 }`}
               >
-                {cat.shortLabel} ({catOwned}/{catInCategory.length})
+                {cat.shortLabel} (<span className="font-mono-nums">{catOwned}/{catInCategory.length}</span>)
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div
+          role="radiogroup"
+          aria-label="升級購買狀態篩選"
+          className="flex items-center gap-1"
+        >
           {([
             ['all', '全部'],
             ['unowned', '未購'],
@@ -151,6 +163,8 @@ export function V8ApexPanel({
             <button
               key={key}
               type="button"
+              role="radio"
+              aria-checked={statusFilter === key}
               onClick={() => setStatusFilter(key)}
               className={`hud-btn-press px-2 py-1 rounded text-[11px] transition-colors ${
                 statusFilter === key
@@ -166,7 +180,7 @@ export function V8ApexPanel({
 
       {/* Upgrade Grid */}
       {filteredUpgrades.length === 0 ? (
-        <div className="flex items-center gap-2.5 p-4 rounded-md border border-[#1f302a] bg-[#0e1614] text-[#7f988f]">
+        <div className="flex items-center gap-2.5 p-4 rounded-md border border-[#1f302a] bg-[#0e1614] text-[#8ba59b]">
           <IconLock className="w-4 h-4 shrink-0" />
           <span className="text-[11px] leading-relaxed">目前此分類與狀態下尚無可列出的升級項目，請切換篩選條件查看。</span>
         </div>
@@ -187,7 +201,7 @@ export function V8ApexPanel({
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#eef5f2]">{u.name}</span>
+                  <span className="text-xs font-semibold text-[#eef5f2] min-w-0 truncate">{u.name}</span>
                   <span
                     className="text-[10px] px-1.5 py-0.5 rounded bg-[#15221e] text-[#8ba59b] whitespace-nowrap"
                     style={{ borderLeft: `2px solid ${catMeta?.accentHex ?? '#34d399'}` }}
@@ -217,8 +231,8 @@ export function V8ApexPanel({
                     onClick={() => onBuyUpgrade(u.id)}
                     className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold whitespace-nowrap transition-colors ${
                       affordable
-                        ? 'bg-[#34d399] hover:bg-[#4ade80] text-[#07110e]'
-                        : 'bg-[#1a2522] text-[#5e746c] cursor-not-allowed'
+                        ? 'bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]'
+                        : 'bg-[#17221e] text-[#5e746c] border border-[#22342e] cursor-not-allowed'
                     }`}
                   >
                     ${u.cost.toLocaleString()}

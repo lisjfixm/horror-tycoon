@@ -265,6 +265,12 @@ export function createInitialV15State(): V15State {
   return { ownedIds: [] };
 }
 
+/** 有限數字守門：非有限值（NaN / Infinity / 字串）回落 fallback */
+function finiteNum(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function migrateV15State(raw: Partial<V15State> | undefined): V15State {
   const valid = new Set(V15_ITEMS.map((i) => i.id));
   const ownedIds = Array.isArray(raw?.ownedIds)
@@ -292,14 +298,15 @@ export function computeV15Totals(state: GameState): {
 
   for (const item of V15_ITEMS) {
     if (ownedSet.has(item.id)) {
-      cashPerSession += item.cashPerSession;
-      satisfactionBonus += item.satisfactionBonus;
-      wearReductionPct += item.wearReductionPct;
-      powerSavedKw += item.powerSavedKw;
-      corridorBoostPct += item.corridorBoostPct;
+      cashPerSession += finiteNum(item.cashPerSession, 0);
+      satisfactionBonus += finiteNum(item.satisfactionBonus, 0);
+      wearReductionPct += finiteNum(item.wearReductionPct, 0);
+      powerSavedKw += finiteNum(item.powerSavedKw, 0);
+      corridorBoostPct += finiteNum(item.corridorBoostPct, 0);
     }
   }
 
+  const corridorMult = 1 + Math.min(0.25, Math.max(0, corridorBoostPct) / 100);
   return {
     ownedCount: ownedSet.size,
     totalCount: V15_ITEMS.length,
@@ -308,7 +315,7 @@ export function computeV15Totals(state: GameState): {
     satisfactionBonus: Math.min(15, Math.round(satisfactionBonus)),
     wearReductionPct: Math.min(35, Math.round(wearReductionPct)),
     powerSavedKw,
-    corridorSpeedBoostMult: 1 + Math.min(0.25, corridorBoostPct / 100),
+    corridorSpeedBoostMult: Number.isFinite(corridorMult) ? corridorMult : 1,
   };
 }
 
@@ -322,13 +329,14 @@ export function buyV15Item(
   if (owned.includes(def.id)) {
     return { nextState: state, ok: false, error: '此擴展項目已安裝完成', item: def };
   }
-  if (state.cash < def.cost) {
+  const cash = finiteNum(state.cash, 0);
+  if (cash < def.cost) {
     return { nextState: state, ok: false, error: `資金不足（需 $${def.cost.toLocaleString()}）`, item: def };
   }
   return {
     nextState: {
       ...state,
-      cash: state.cash - def.cost,
+      cash: cash - def.cost,
       v15: { ownedIds: [...owned, def.id] },
     },
     ok: true,
@@ -348,7 +356,7 @@ export function buyV15Batch(
 
   for (const item of candidates) {
     if (boughtCount >= maxCount) break;
-    if (cur.cash < item.cost) break;
+    if (finiteNum(cur.cash, 0) < item.cost) break;
     const res = buyV15Item(cur, item.id);
     if (!res.ok) break;
     cur = res.nextState;
@@ -372,7 +380,7 @@ export function buyV15CategoryAll(
   );
 
   for (const item of candidates) {
-    if (cur.cash < item.cost) break;
+    if (finiteNum(cur.cash, 0) < item.cost) break;
     const res = buyV15Item(cur, item.id);
     if (!res.ok) break;
     cur = res.nextState;
@@ -392,13 +400,13 @@ export function applyV15SettlementEffects(
   const totals = computeV15Totals(state);
   if (totals.ownedCount === 0) return state;
 
-  report.souvenirRevenue += totals.cashPerSession;
-  report.netProfit += totals.cashPerSession;
-  report.satisfaction = Math.min(100, report.satisfaction + totals.satisfactionBonus);
+  report.souvenirRevenue = finiteNum(report.souvenirRevenue, 0) + totals.cashPerSession;
+  report.netProfit = finiteNum(report.netProfit, 0) + totals.cashPerSession;
+  report.satisfaction = Math.max(0, Math.min(100, finiteNum(report.satisfaction, 0) + totals.satisfactionBonus));
 
   return {
     ...state,
-    cash: state.cash + totals.cashPerSession,
-    totalEarned: state.totalEarned + totals.cashPerSession,
+    cash: finiteNum(state.cash, 0) + totals.cashPerSession,
+    totalEarned: finiteNum(state.totalEarned, 0) + totals.cashPerSession,
   };
 }

@@ -18,19 +18,34 @@ export function SettlementModal({
   const panelRef = useDialogFocus<HTMLDivElement>(report != null);
   if (!report) return null;
 
+  const handleBackdropKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      e.preventDefault();
+      onDismiss();
+    }
+  };
+
   return (
     <div
+      onClick={onDismiss}
+      onKeyDown={handleBackdropKeyDown}
       className="fixed inset-0 z-40 flex items-center justify-center p-4 pointer-events-auto backdrop-blur-sm"
       style={{ backgroundColor: 'rgba(5, 9, 8, 0.78)' }}
       role="dialog"
       aria-modal="true"
       aria-label={`第 ${report.sessionNumber} 場次結算報告`}
     >
-      <div ref={panelRef} tabIndex={-1} className="hud-glass hud-modal-in w-full max-w-xl rounded-xl border border-[#2c423b] overflow-hidden outline-none">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        className="hud-glass hud-modal-in w-full max-w-xl rounded-xl border border-[#2c423b] overflow-hidden outline-none"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#22342e]">
           <div>
-            <div className="text-[11px] font-mono-nums tabular-nums text-[#7f988f] tracking-wider">
+            <div className="text-[11px] font-mono-nums tabular-nums text-[#8ba59b] tracking-wider">
               {report.venueName ?? '第一館 · 廢棄醫院'} · 第 {report.sessionNumber} 場次
             </div>
             <h2 className="text-lg font-semibold text-[#eef5f2] mt-0.5">
@@ -51,15 +66,15 @@ export function SettlementModal({
         <div className="p-6 space-y-5 max-h-[72vh] overflow-y-auto console-scroll">
           {/* 3 Primary Metrics */}
           <div className="grid grid-cols-3 gap-3">
-            <div className="p-3 rounded border border-[#22342e] bg-[#101816]">
-              <div className="text-[11px] text-[#7f988f]">本團滿意度</div>
+            <div className="p-3 rounded border border-[#22342e] bg-[#101816] min-w-0">
+              <div className="text-[11px] text-[#8ba59b]">本團滿意度</div>
               <div className="text-2xl font-bold font-mono-nums tabular-nums text-[#34d399] mt-0.5 whitespace-nowrap">
                 {report.satisfaction}
                 <span className="text-xs font-normal text-[#5e746c]">/100</span>
               </div>
             </div>
-            <div className="p-3 rounded border border-[#22342e] bg-[#101816]">
-              <div className="text-[11px] text-[#7f988f]">本場淨損益</div>
+            <div className="p-3 rounded border border-[#22342e] bg-[#101816] min-w-0">
+              <div className="text-[11px] text-[#8ba59b]">本場淨損益</div>
               <div
                 className={`text-2xl font-bold font-mono-nums tabular-nums mt-0.5 whitespace-nowrap ${
                   report.netProfit >= 0 ? 'text-[#f59e0b]' : 'text-[#f87171]'
@@ -68,15 +83,15 @@ export function SettlementModal({
                 {report.netProfit >= 0 ? `+$${report.netProfit}` : `-$${Math.abs(report.netProfit)}`}
               </div>
             </div>
-            <div className="p-3 rounded border border-[#22342e] bg-[#101816]">
-              <div className="text-[11px] text-[#7f988f]">口碑變動</div>
+            <div className="p-3 rounded border border-[#22342e] bg-[#101816] min-w-0">
+              <div className="text-[11px] text-[#8ba59b]">口碑變動</div>
               <div
                 className={`text-2xl font-bold font-mono-nums tabular-nums mt-0.5 whitespace-nowrap ${
                   report.reputationDelta >= 0 ? 'text-[#34d399]' : 'text-[#f87171]'
                 }`}
               >
                 {report.reputationDelta >= 0 ? `+${report.reputationDelta}` : report.reputationDelta}
-                <span className="text-xs font-normal text-[#7f988f] ml-1">
+                <span className="text-xs font-normal text-[#8ba59b] ml-1">
                   ({report.reputationAfter})
                 </span>
               </div>
@@ -154,19 +169,19 @@ export function SettlementModal({
           {report.diagnostics && (
             <div className="grid grid-cols-4 gap-2 text-[11px] font-mono-nums tabular-nums">
               <div className="p-2 rounded bg-[#101816] border border-[#22342e] text-center">
-                <div className="text-[#7f988f]">氛圍</div>
+                <div className="text-[#8ba59b]">氛圍</div>
                 <div className="text-[#34d399] font-semibold mt-0.5">{report.diagnostics.atmosphereScore}</div>
               </div>
               <div className="p-2 rounded bg-[#101816] border border-[#22342e] text-center">
-                <div className="text-[#7f988f]">驚嚇</div>
+                <div className="text-[#8ba59b]">驚嚇</div>
                 <div className="text-[#f87171] font-semibold mt-0.5">{report.diagnostics.scareScore}</div>
               </div>
               <div className="p-2 rounded bg-[#101816] border border-[#22342e] text-center">
-                <div className="text-[#7f988f]">動線</div>
+                <div className="text-[#8ba59b]">動線</div>
                 <div className="text-[#fbbf24] font-semibold mt-0.5">{report.diagnostics.flowScore}</div>
               </div>
               <div className="p-2 rounded bg-[#101816] border border-[#22342e] text-center">
-                <div className="text-[#7f988f]">性價比</div>
+                <div className="text-[#8ba59b]">性價比</div>
                 <div className="text-[#7dd3fc] font-semibold mt-0.5">{report.diagnostics.valueScore}</div>
               </div>
             </div>
@@ -175,26 +190,26 @@ export function SettlementModal({
           {/* Experience Diagnostics */}
           <div className="space-y-2 text-xs">
             <div className="flex justify-between gap-3">
-              <span className="text-[#7f988f] shrink-0">卡關瓶頸</span>
-              <span className="text-[#e1ece7] text-right">{report.bottleneckRoom}</span>
+              <span className="text-[#8ba59b] shrink-0">卡關瓶頸</span>
+              <span className="text-[#dce7e2] text-right min-w-0 truncate">{report.bottleneckRoom}</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#7f988f] shrink-0">最受歡迎項目</span>
-              <span className="text-[#6ee7b7] text-right">{report.favoriteFeature}</span>
+              <span className="text-[#8ba59b] shrink-0">最受歡迎項目</span>
+              <span className="text-[#6ee7b7] text-right min-w-0 truncate">{report.favoriteFeature}</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#7f988f] shrink-0">評價偏弱項目</span>
-              <span className="text-[#fbbf24] text-right">{report.weakestFeature}</span>
+              <span className="text-[#8ba59b] shrink-0">評價偏弱項目</span>
+              <span className="text-[#fbbf24] text-right min-w-0 truncate">{report.weakestFeature}</span>
             </div>
           </div>
 
           {/* Guest Individual Highlights */}
           <div className="space-y-1.5 bg-[#101816] p-3.5 rounded border border-[#22342e]">
             <div className="text-[11px] font-semibold text-[#b4c8c0]">遊客個別反應摘錄</div>
-            {report.guestHighlights.length === 0 ? (
+            {(report.guestHighlights ?? []).length === 0 ? (
               <p className="text-xs text-[#5e746c] leading-relaxed">本場無特別反應記錄</p>
             ) : (
-              report.guestHighlights.map((line, i) => (
+              (report.guestHighlights ?? []).map((line, i) => (
                 <p key={`${report.sessionNumber}-${i}-${line}`} className="text-xs text-[#8ba59b] leading-relaxed">
                   {line}
                 </p>
@@ -216,7 +231,7 @@ export function SettlementModal({
           )}
 
           {/* System Upgrade Suggestion */}
-          <div className="p-3.5 rounded border border-[rgba(52,211,153,0.35)] bg-[#13241f] text-xs leading-relaxed text-[#c6ded5]">
+          <div className="p-3.5 rounded border border-[rgba(52,211,153,0.35)] bg-[#183329] text-xs leading-relaxed text-[#dce7e2]">
             <span className="font-semibold text-[#6ee7b7]">系統升級建議：</span>
             {report.upgradeSuggestion}
           </div>
