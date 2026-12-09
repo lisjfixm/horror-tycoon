@@ -5,7 +5,9 @@ import { buildCinemaWing } from './cinemaWing';
 import { buildSubwayWing } from './subwayWing';
 import { buildCruiseWing } from './cruiseWing';
 import { buildObservatoryWing } from './observatoryWing';
+import { buildAmusementWing } from './amusementWing';
 import { SCENARIO_MOOD_META, getActiveCustomScenario } from '../game/v11Systems';
+import { isMidnightActive } from '../game/simulation';
 import { MULTIPLEX_WINGS, getWingForVenue } from '../game/multiplexSystem';
 import { VENUE_META } from '../game/catalog';
 import { disposeSceneRoot, disposeObjectTree } from './disposeUtils';
@@ -20,6 +22,7 @@ const FALLBACK_ANCHORS: Record<VenueThemeId, [number, number][]> = {
   subway: [[1.6, -3.6], [-6.8, -10.2]],
   cruise: [[2.6, -3.2], [5.2, -9.5]],
   observatory: [[3.2, -3.2], [5.4, -9.8]],
+  amusement: [[-4.2, -2.4], [5.6, -8.6], [2.4, 6.8]],
 };
 
 /**
@@ -45,6 +48,15 @@ export class ExpansionAndStaffAnimator {
   public readonly subwayWing: ReturnType<typeof buildSubwayWing>;
   public readonly cruiseWing: ReturnType<typeof buildCruiseWing>;
   public readonly observatoryWing: ReturnType<typeof buildObservatoryWing>;
+  public readonly amusementWing: ReturnType<typeof buildAmusementWing>;
+
+  /** AMU 程序化音效觸發回調（由 controller 接 App 的 SoundEngine） */
+  public onSoundTrigger?: (kind: 'boat_knock' | 'baby_cries' | 'circus_chorus') => void;
+  private lastElapsed = 0;
+  private knockTimer = 1.6;
+  private knockStreak = 0;
+  private cryTimer = 10;
+  private chorusTimer = 8;
 
   constructor(scene: THREE.Scene, expansionRig: ExpansionWingsRig) {
     this.scene = scene;
@@ -56,6 +68,7 @@ export class ExpansionAndStaffAnimator {
     this.subwayWing = buildSubwayWing(scene);
     this.cruiseWing = buildCruiseWing(scene);
     this.observatoryWing = buildObservatoryWing(scene);
+    this.amusementWing = buildAmusementWing(scene);
 
     // v13.0 Cinema-Style 3-Wing Multiplex Gates (ONLY 3 main corridor doors off Hub Lobby north wall)
     for (const wing of MULTIPLEX_WINGS) {
@@ -174,6 +187,10 @@ export class ExpansionAndStaffAnimator {
     obsLight.position.set(-1.5, 3.8, -4.0);
     this.observatoryWing.root.add(obsLight);
 
+    const amuLight = new THREE.PointLight(0xd946ef, 0, 22, 1.4);
+    amuLight.position.set(-1.5, 3.8, -2.0);
+    this.amusementWing.root.add(amuLight);
+
     this.beaconLights = {
       morgue: morgueLight,
       manor: manorLight,
@@ -182,6 +199,7 @@ export class ExpansionAndStaffAnimator {
       subway: subwayLight,
       cruise: cruiseLight,
       observatory: obsLight,
+      amusement: amuLight,
     };
   }
 
@@ -336,20 +354,34 @@ export class ExpansionAndStaffAnimator {
     return g;
   }
 
+  /** Shared ground-fog drift + breathing for a wing's fog plumes. */
+  private animateFog(plumes: THREE.Mesh[], elapsed: number, baseOpacity: number): void {
+    plumes.forEach((f) => {
+      const phase = (f.userData.phase as number) ?? 0;
+      f.position.x += Math.sin(elapsed * 0.2 + phase) * 0.004;
+      const fm = f.material as THREE.MeshBasicMaterial;
+      fm.opacity = baseOpacity + Math.sin(elapsed * 0.5 + phase) * 0.04;
+    });
+  }
+
   public update(state: GameState, elapsed: number): void {
     const activeVenue = state.activeVenue ?? 'hospital';
+    const dt = Math.max(0, Math.min(0.1, elapsed - this.lastElapsed));
+    this.lastElapsed = elapsed;
 
     // 0. Toggle 5th (Cinema) & 6th (Subway) Venue visibility & ambient pulses
     this.cinemaWing.root.visible = activeVenue === 'cinema';
     if (activeVenue === 'cinema') {
       this.cinemaWing.screenMat.emissiveIntensity = 0.35 + Math.abs(Math.sin(elapsed * 7.5)) * 0.45;
       this.cinemaWing.stageSpot.intensity = 10 + Math.sin(elapsed * 3.2) * 4;
+      this.animateFog(this.cinemaWing.fogPlumes, elapsed, 0.13);
     }
     this.subwayWing.root.visible = activeVenue === 'subway';
     if (activeVenue === 'subway') {
       this.subwayWing.headlightMat.emissiveIntensity = 1.0 + Math.abs(Math.sin(elapsed * 5.0)) * 1.4;
       this.subwayWing.carInteriorLight.intensity = 9 + Math.sin(elapsed * 14.0) * 3.5;
       this.subwayWing.signalLight.intensity = 6 + (Math.sin(elapsed * 4.5) > 0 ? 6 : 0);
+      this.animateFog(this.subwayWing.fogPlumes, elapsed, 0.14);
     }
     this.cruiseWing.root.visible = activeVenue === 'cruise';
     if (activeVenue === 'cruise') {
@@ -357,6 +389,7 @@ export class ExpansionAndStaffAnimator {
       this.cruiseWing.boilerLight.intensity = 8 + Math.abs(Math.sin(elapsed * 6.8)) * 5.0;
       this.cruiseWing.chandelier.rotation.y = elapsed * 0.45;
       this.cruiseWing.chandelier.position.y = 3.25 + Math.sin(elapsed * 2.0) * 0.14;
+      this.animateFog(this.cruiseWing.fogPlumes, elapsed, 0.14);
     }
     this.observatoryWing.root.visible = activeVenue === 'observatory';
     if (activeVenue === 'observatory') {
@@ -364,6 +397,82 @@ export class ExpansionAndStaffAnimator {
       this.observatoryWing.orreryGroup.rotation.z = Math.sin(elapsed * 0.9) * 0.18;
       this.observatoryWing.telescopeBarrel.rotation.x = -Math.PI / 4 + Math.sin(elapsed * 0.5) * 0.12;
       this.observatoryWing.starLight.intensity = 11 + Math.sin(elapsed * 3.1) * 4.5;
+      this.animateFog(this.observatoryWing.fogPlumes, elapsed, 0.11);
+    }
+    this.amusementWing.root.visible = activeVenue === 'amusement';
+    if (activeVenue === 'amusement') {
+      const aw = this.amusementWing;
+      // 旋轉木馬緩繞 y 軸慢轉（0.15 rad/s），木馬小幅上下浮動
+      aw.carouselGroup.rotation.y = elapsed * 0.15;
+      aw.carouselHorses.forEach((h) => {
+        h.position.y = 0.24 + Math.sin(elapsed * 1.4 + (h.userData.phase as number)) * 0.12;
+      });
+      // 死亡摩天輪輪體慢轉，吊艙保持垂直並輕微鐘擺
+      aw.ferrisWheel.rotation.z = elapsed * 0.08;
+      aw.ferrisCabins.forEach((c) => {
+        c.rotation.z = Math.sin(elapsed * 1.1 + (c.userData.phase as number)) * 0.08;
+      });
+      // 旋轉杯平台慢轉；無頭人頭道具 8 秒循環浮現收回
+      aw.teacupGroup.rotation.y = elapsed * 0.22;
+      const headCycle = elapsed % 8;
+      aw.teacupHead.visible = headCycle < 3;
+      aw.teacupHead.position.y = headCycle < 3 ? 0.6 + Math.sin((headCycle / 3) * Math.PI) * 0.5 : 0.6;
+      // 碰碰車自主繞場
+      aw.bumperRigs.forEach((rig) => {
+        rig.angle += rig.speed * 0.016;
+        rig.g.position.x = Math.cos(rig.angle) * rig.radius;
+        rig.g.position.z = Math.sin(rig.angle) * rig.radius;
+        rig.g.rotation.y = -rig.angle + Math.PI / 2;
+      });
+      // 嬰兒房玩偶頭部微轉
+      aw.nurseryDolls.forEach((d, i) => {
+        d.rotation.y = Math.sin(elapsed * 0.8 + i) * 0.18;
+      });
+      // 燈串局部閃爍（每顆獨立材質）
+      aw.stringBulbs.forEach((b, i) => {
+        const mat = b.material as THREE.MeshStandardMaterial;
+        mat.emissiveIntensity = 0.35 + (Math.sin(elapsed * 3.0 + i * 1.3) > 0 ? 0.55 : 0.1);
+      });
+      // 地面薄霧緩慢漂移與呼吸
+      aw.fogSprites.forEach((f) => {
+        f.position.x += Math.sin(elapsed * 0.2 + (f.userData.phase as number)) * 0.004;
+        const fm = f.material as THREE.MeshBasicMaterial;
+        fm.opacity = 0.12 + Math.sin(elapsed * 0.5 + (f.userData.phase as number)) * 0.05;
+      });
+      // 燈光脈動保留；馬戲團聚光呼吸（AMU-10 午夜門閂）
+      const midnightOpen = isMidnightActive(state);
+      aw.circusGate.visible = !midnightOpen;
+      aw.accentLight.intensity = 12 + Math.sin(elapsed * 2.6) * 3.0;
+      aw.mirrorLight.intensity = 7 + Math.abs(Math.sin(elapsed * 5.4)) * 2.0;
+      aw.circusSpot.intensity = midnightOpen ? 14 + Math.sin(elapsed * 1.7) * 4 : 0.6;
+
+      // AMU 程序化音效：船底敲擊漸快 / 嬰兒房同步啼哭 / 馬戲團合唱（僅午夜開放）
+      if (this.onSoundTrigger) {
+        this.knockTimer -= dt;
+        if (this.knockTimer <= 0) {
+          this.onSoundTrigger('boat_knock');
+          this.knockStreak += 1;
+          this.knockTimer = Math.max(0.55, 1.6 - this.knockStreak * 0.09);
+        }
+        this.cryTimer -= dt;
+        if (this.cryTimer <= 0) {
+          this.onSoundTrigger('baby_cries');
+          this.cryTimer = 11;
+        }
+        if (midnightOpen) {
+          this.chorusTimer -= dt;
+          if (this.chorusTimer <= 0) {
+            this.onSoundTrigger('circus_chorus');
+            this.chorusTimer = 9;
+          }
+        } else {
+          this.chorusTimer = 4;
+        }
+      }
+    } else {
+      // 離開遊樂園時重置敲擊節奏累進
+      this.knockStreak = 0;
+      this.knockTimer = 1.6;
     }
 
     // 1. Animate expansion wing dynamic prop pulse lights (+ v11.0 Custom Scenario Mood Tint)
@@ -509,6 +618,7 @@ export class ExpansionAndStaffAnimator {
     disposeSceneRoot(this.subwayWing.root, this.scene);
     disposeSceneRoot(this.cruiseWing.root, this.scene);
     disposeSceneRoot(this.observatoryWing.root, this.scene);
+    disposeSceneRoot(this.amusementWing.root, this.scene);
     this.actorMeshes.clear();
     this.incidentMeshes.clear();
   }

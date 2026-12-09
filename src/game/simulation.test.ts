@@ -7,6 +7,7 @@ import {
   computeVenueMetrics,
   createInitialGameState,
   createTourGroup,
+  isMidnightActive,
   executeForcedStop,
   getSaveSlotsMetadata,
   loadFromSlot,
@@ -175,6 +176,22 @@ import {
   buyV15Item,
   computeV15Totals,
 } from './v15Systems';
+import {
+  applyV16SettlementEffects,
+  advanceStaffMember,
+  assignBranchStaff,
+  BRANCH_UNLOCK_EARNINGS,
+  canScareMedium,
+  canUnlockBranch,
+  planSpecialGuests,
+  purchaseVipCard,
+  placeAdTier,
+  reporterSnatchChance,
+  studentPartyVerdict,
+  toggleForumAd,
+  unlockBranch,
+  VIP_CARD_COST,
+} from './v16Systems';
 import {
   circleIntersectsAnyWall,
   computeCutawaySides,
@@ -3449,6 +3466,9 @@ const validStaffMember = {
   x: 1.5,
   z: -2,
   targetSpotId: 'spot_a',
+  stress: 0,
+  fearFlash: 0,
+  noticeTurns: 0,
 };
 
 const dirtyStaffMember = {
@@ -4031,4 +4051,269 @@ test('S-26: v15 新欄位於 import／load 兩條路徑皆有限守門、白名�
   assert.equal(loaded!.wingFocus, 'all');
   assert.equal(loaded!.multiplexVipPassLevel, 3);
   assert.deepEqual(loaded!.v15.ownedIds, [validId]);
+});
+
+// === v17.0 擴充系統迴歸測試（員工狀態機 / 直播粉絲 / VIP / 廣告 / 分店 / 特殊客人）===
+
+function makeSettlementReport(over: Partial<import('./types').SessionReport> = {}): import('./types').SessionReport {
+  return {
+    sessionNumber: 1,
+    groupSize: 1,
+    wasForcedStop: false,
+    satisfaction: 70,
+    durationSeconds: 60,
+    ticketRevenue: 0,
+    souvenirRevenue: 0,
+    charterRevenue: 0,
+    maintenanceCost: 0,
+    compensationCost: 0,
+    netProfit: 0,
+    reputationBefore: 50,
+    reputationAfter: 50,
+    reputationDelta: 0,
+    balanceAtRun: '剛好',
+    bottleneckRoom: '',
+    favoriteFeature: '',
+    weakestFeature: '',
+    guestHighlights: [],
+    upgradeSuggestion: '',
+    timestamp: '',
+    ...over,
+  };
+}
+
+test('V-01: 員工壓力達遞辭門檻進入緩衝；休息回落撤回；緩衝屆滿未緩解則離職', () => {
+  const base = {
+    id: 'e1', name: '演員', role: 'actor' as const, title: '演員',
+    assignedVenue: 'hospital' as const, skill: 7, stamina: 100, salaryPerSession: 40,
+    resting: false, cooldown: 0, stress: 0, fearFlash: 0, noticeTurns: 0,
+  };
+
+  // 高壓執勤一場：壓力衝破 85 → 遞辭緩衝兩場
+  const onEdge = advanceStaffMember({ ...base, stress: 84 }, { resting: false, actorStress: 14, techStress: 0 });
+  assert.equal(onEdge.noticeTurns, 2);
+  assert.ok(onEdge.stress >= 85);
+
+  // 緩衝期內安排休息，壓力回落門檻以下 → 撤回辭呈
+  const withdrawn = advanceStaffMember(
+    { ...base, stress: 60, noticeTurns: 2, resting: true },
+    { resting: true, actorStress: 0, techStress: 0 },
+  );
+  assert.equal(withdrawn.noticeTurns, 0);
+  assert.ok(withdrawn.stress < 50);
+
+  // 緩衝最後一場仍未緩解 → 離職
+  const quit = advanceStaffMember({ ...base, stress: 70, noticeTurns: 1 }, { resting: false, actorStress: 0, techStress: 0 });
+  assert.equal(quit.quit, true);
+  assert.equal(quit.noticeTurns, 0);
+});
+
+test('V-02: v17 新欄位於 import／load 兩路徑守門：非負有限、布林夾制、陣列逐筆過濾', () => {
+  const dirty = {
+    followers: -5,
+    streamRevenue: 'not-a-number',
+    badReviewCount: NaN,
+    vipMembers: [
+      { id: 'v1', unscaredNights: -2, renewals: 'bad', companions: 3.7 },
+      null,
+      { id: 7 },
+    ],
+    ads: { tier: 9, forumAd: 1, spentTotal: -4, reporterRisk: 5 },
+    branches: [{ id: 'b1', staffIds: ['a', 2, null], nightlyIncome: -9, nightsRun: 1.9 }, 'x'],
+  };
+  const imported = importSave({ ...BASE_SAVE_STATE, ...dirty });
+  assert.equal(imported.followers, 0);
+  assert.equal(imported.streamRevenue, 0);
+  assert.equal(imported.badReviewCount, 0);
+  assert.equal(imported.vipMembers.length, 1);
+  assert.deepEqual(imported.vipMembers[0], { id: 'v1', nightsActive: 0, unscaredNights: 0, renewals: 0, companions: 4 });
+  assert.equal(imported.ads.tier, 0);
+  assert.equal(imported.ads.forumAd, true);
+  assert.equal(imported.ads.spentTotal, 0);
+  assert.equal(imported.ads.reporterRisk, 1);
+  assert.equal(imported.branches.length, 1);
+  assert.deepEqual(imported.branches[0].staffIds, ['a']);
+  assert.equal(imported.branches[0].nightlyIncome, 0);
+  assert.equal(imported.branches[0].nightsRun, 2);
+
+  const loaded = loadSave(2, { ...BASE_SAVE_STATE, ...dirty });
+  assert.equal(loaded.followers, 0);
+  assert.equal(loaded.vipMembers.length, 1);
+  assert.equal(loaded.ads.tier, 0);
+  assert.equal(loaded.branches.length, 1);
+});
+
+test('V-03: VIP 辦卡扣 $500 並帶 1..2 同伴；被嚇續卡、未嚇晚數遞增；連續三晚未嚇退卡留負評', () => {
+  const state = createInitialGameState(7);
+  state.cash = 1000;
+  const card = purchaseVipCard(state, 'vip_a');
+  assert.equal(card.ok, true);
+  assert.equal(card.nextState.cash, 1000 - VIP_CARD_COST);
+  assert.equal(card.nextState.vipMembers.length, 1);
+  assert.ok(card.member!.companions >= 1 && card.member!.companions <= 2);
+
+  // 當晚被有效驚嚇 → 續卡、未嚇晚數歸零
+  const scaredState = {
+    ...card.nextState,
+    guests: [{ id: 'vip_a', segment: 'vip', scareCount: 1 } as import('./types').GuestState],
+  };
+  const afterScare = applyV16SettlementEffects(scaredState, makeSettlementReport(), false);
+  const vipScared = afterScare.vipMembers.find((v) => v.id === 'vip_a')!;
+  assert.equal(vipScared.renewals, 1);
+  assert.equal(vipScared.unscaredNights, 0);
+
+  // 連續三晚未嚇 → 退卡並記一則差評
+  let losing: typeof afterScare = {
+    ...afterScare,
+    vipMembers: [{ id: 'vip_b', nightsActive: 2, unscaredNights: 2, renewals: 0, companions: 1 }],
+    guests: [],
+    badReviewCount: afterScare.badReviewCount,
+  };
+  for (let i = 0; i < 1; i++) {
+    losing = applyV16SettlementEffects(losing, makeSettlementReport(), false);
+  }
+  assert.equal(losing.vipMembers.find((v) => v.id === 'vip_b'), undefined);
+  assert.ok(losing.badReviewCount >= 1);
+});
+
+test('V-04: 廣告檔次扣费與風險值；現金不足不可投放；論壇廣告與一般廣告並存', () => {
+  const poor = createInitialGameState(7);
+  poor.cash = 100;
+  const fail = placeAdTier(poor, 2);
+  assert.equal(fail.ok, false);
+
+  const rich = createInitialGameState(7);
+  rich.cash = 20000;
+  const small = placeAdTier(rich, 1);
+  assert.equal(small.ok, true);
+  assert.equal(small.nextState.cash, 20000 - 1000);
+  assert.equal(small.nextState.ads.tier, 1);
+
+  const trending = placeAdTier(small.nextState, 3);
+  assert.equal(trending.nextState.ads.tier, 3);
+  assert.ok(trending.nextState.ads.reporterRisk > 0);
+
+  const forum = toggleForumAd(trending.nextState);
+  assert.equal(forum.ok, true);
+  assert.equal(forum.nextState.ads.forumAd, true);
+  assert.equal(forum.nextState.ads.tier, 3); // 一般廣告仍在，論壇並存
+});
+
+test('V-05: 分店達累計營收門檻解鎖；駐店員工指派；被動淨入帳且不受主店強制停場連鎖波及', () => {
+  const state = createInitialGameState(7);
+  assert.equal(canUnlockBranch(state), false);
+  state.totalEarned = BRANCH_UNLOCK_EARNINGS;
+  assert.equal(canUnlockBranch(state), true);
+
+  const opened = unlockBranch(state, 'branch_hospital');
+  assert.equal(opened.ok, true);
+  assert.equal(opened.nextState.branches.length, 1);
+
+  state.staff = [{
+    id: 's1', name: '技師', role: 'technician', title: '技師', assignedVenue: 'hospital',
+    skill: 5, stamina: 100, salaryPerSession: 40, resting: false, cooldown: 0,
+    stress: 0, fearFlash: 0, noticeTurns: 0,
+  }];
+  const assigned = assignBranchStaff({ ...opened.nextState, staff: state.staff }, 'branch_hospital', 's1');
+  assert.deepEqual(assigned.nextState.branches[0].staffIds, ['s1']);
+
+  // 主店強制停場：分店被動收入仍計
+  const beforeCash = assigned.nextState.cash;
+  const settled = applyV16SettlementEffects(assigned.nextState, makeSettlementReport({ wasForcedStop: true }), true);
+  assert.ok(settled.cash > beforeCash);
+  assert.equal(settled.branches[0].nightsRun, 1);
+});
+
+test('V-06: 靈媒須午夜事件＋鏡迷宮組合才可嚇；記者得手率隨保安與廣告下降；學生團刺頭判定', () => {
+  assert.equal(canScareMedium(false, true), false);
+  assert.equal(canScareMedium(true, false), false);
+  assert.equal(canScareMedium(true, true), true);
+
+  const raw = reporterSnatchChance(0, 0);
+  const guarded = reporterSnatchChance(3, 2);
+  assert.ok(raw > guarded);
+  assert.ok(guarded >= 0.05 && guarded <= 0.9);
+
+  assert.equal(studentPartyVerdict(true), 'satisfied');
+  assert.equal(studentPartyVerdict(false), 'disappointed');
+});
+
+test('V-07: 主播精彩鏡頭漲粉與禮金；低滿意度出差評扣聲譽不計收益；強制停場不計直播收益', () => {
+  const mkStreamer = (scareCount: number) =>
+    ({ id: 'st1', segment: 'influencer', streamer: true, scareCount } as import('./types').GuestState);
+
+  const good = applyV16SettlementEffects(
+    { ...createInitialGameState(7), guests: [mkStreamer(2)] },
+    makeSettlementReport({ satisfaction: 80 }),
+    false,
+  );
+  assert.ok(good.followers > 0);
+  assert.ok(good.streamRevenue > 0);
+  assert.equal(good.badReviewCount, 0);
+
+  const bad = applyV16SettlementEffects(
+    { ...createInitialGameState(7), guests: [mkStreamer(0)], reputation: 60 },
+    makeSettlementReport({ satisfaction: 30 }),
+    false,
+  );
+  assert.equal(bad.badReviewCount, 1);
+  assert.ok(bad.reputation < 60);
+  assert.equal(bad.streamRevenue, 0);
+
+  const forced = applyV16SettlementEffects(
+    { ...createInitialGameState(7), guests: [mkStreamer(3)] },
+    makeSettlementReport({ wasForcedStop: true }),
+    true,
+  );
+  assert.equal(forced.streamRevenue, 0);
+  assert.equal(forced.followers, 0);
+});
+
+test('V-08: 特殊客群抽樣與標記：早期全一般，後期標記落到客人欄位', () => {
+  const metrics = computeVenueMetrics([], 'hospital');
+  // 早期場次（<3）不產生特殊客群，沿用預約團
+  const early = createTourGroup(42, metrics, 2, 'none', {
+    reporterRisk: 0.9,
+    adsTier: 3,
+    securityLevel: 3,
+    hasVipMember: true,
+  });
+  assert.ok(early.guests.every((g) => !g.timid && !g.partyId && !g.reporterState));
+
+  // planSpecialGuests 回傳長度與客人數一致；後期場次可產生非 null 標記
+  const seenSegments = new Set<string>();
+  for (const s of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    const { plans, nextSeed } = planSpecialGuests(8, s, 5, {
+      reporterRisk: 0.8,
+      adsTier: 0,
+      securityLevel: 0,
+      hasVipMember: true,
+    });
+    assert.equal(plans.length, 8);
+    assert.ok(nextSeed > 0);
+    plans.forEach((p) => p?.segment && seenSegments.add(p.segment));
+  }
+  // 既有 VIP 會員回訪必定帶一名 VIP
+  assert.ok(seenSegments.has('vip'));
+});
+
+test('V-09: 午夜派生：事件關鍵字或場次時長達門檻視為午夜', () => {
+  const base = createInitialGameState(3);
+  assert.equal(isMidnightActive({ ...base, sessionElapsed: 10 }), false);
+  assert.equal(isMidnightActive({ ...base, sessionElapsed: 50 }), true);
+  assert.equal(
+    isMidnightActive({
+      ...base,
+      sessionElapsed: 10,
+      activeEventBanner: {
+        id: 'e_midnight',
+        title: '午夜 03:33',
+        description: '鏡迷宮深處傳來歌聲',
+        impactText: '靈媒條件達成',
+        tone: 'negative',
+        sessionNumber: 3,
+      },
+    }),
+    true,
+  );
 });

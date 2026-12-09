@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   getCameraPresetsForVenue,
   VENUE_META,
@@ -7,6 +6,7 @@ import { MULTIPLEX_WINGS } from '../game/multiplexSystem';
 import type { CameraPresetId, GameState, VenueStatus, VenueThemeId } from '../game/types';
 import {
   IconAlert,
+  IconBolt,
   IconCamera,
   IconChart,
   IconChevron,
@@ -102,7 +102,7 @@ export function BottomDock({
       >
         {/* v6.1 Live 3D Prop / Console Action Feedback Strip */}
         {consoleState?.lastActionNote && !collapsed && (
-          <div className="hud-glass hud-modal-in pointer-events-none mb-1.5 inline-flex items-center gap-2 px-3.5 py-1 rounded-full border border-[#34d399]/55 text-[11px] font-medium text-[#a7f3d0]">
+          <div className="hud-glass hud-modal-in pointer-events-none mb-1.5 inline-flex items-center gap-2 px-3.5 py-1 rounded-full border border-[rgba(52,211,153,0.45)] text-[11px] font-medium text-[#6ee7b7]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#34d399] hud-status-pulse" aria-hidden="true" />
             <span>{consoleState.lastActionNote}</span>
           </div>
@@ -114,14 +114,14 @@ export function BottomDock({
           onClick={onToggleCollapse}
           aria-label={collapsed ? '展開控制台 (H)' : '收合控制台 (H)'}
           aria-expanded={!collapsed}
-          className="hud-glass hud-btn-press pointer-events-auto inline-flex items-center gap-1.5 px-4 py-1 rounded-t-lg border border-b-0 border-[#2a423a] text-[11px] font-medium text-[#b4cbc2] hover:text-[#eef5f2] whitespace-nowrap"
+          className="hud-glass hud-btn-press pointer-events-auto inline-flex items-center gap-1.5 px-4 py-1 rounded-t-lg border border-b-0 border-[#2c423b] text-[11px] font-medium text-[#8ba59b] hover:text-[#eef5f2] whitespace-nowrap"
         >
           <IconChevron className="w-3.5 h-3.5" up={collapsed} />
           <span>{collapsed ? '展開控制台' : '收合控制台'}</span>
         </button>
 
         {/* Compact Control Dock */}
-        <div className="pointer-events-auto hud-glass w-full rounded-lg border border-[#283f37] px-3 py-2 flex flex-col items-center gap-1.5">
+        <div className="pointer-events-auto hud-glass w-full rounded-lg border border-[#2c423b] px-3 py-2 flex flex-col items-center gap-1.5">
           {/* Tier 0: v13.0 Cinema-Style 3-Wing Multiplex Corridor Switcher */}
           <div
             className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full pb-0.5"
@@ -132,10 +132,10 @@ export function BottomDock({
             {MULTIPLEX_WINGS.map((wing) => (
               <div
                 key={wing.id}
-                className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0d1412] border border-[#1d2c27] shrink-0"
+                className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#101816] border border-[#22342e] shrink-0"
               >
                 <span
-                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#14201c] whitespace-nowrap"
+                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#13201d] whitespace-nowrap"
                   style={{ color: wing.accentHex }}
                   title={wing.subtitle}
                 >
@@ -165,12 +165,12 @@ export function BottomDock({
                           ? `${wing.code}（${wing.name}）→ ${meta.shortName}`
                           : `${meta.shortName} 尚未解鎖，點擊前往解封面板`
                       }
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] transition-colors whitespace-nowrap shrink-0 border ${
+                      className={`hud-btn-press inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] transition-colors whitespace-nowrap shrink-0 border ${
                         isActive
-                          ? 'bg-[#1b352d] text-[#eef5f2] border-[#34d399]/70 font-semibold'
+                          ? 'bg-[#13241f] text-[#eef5f2] border-[#34d399]/70 font-semibold'
                           : unlocked
-                            ? 'bg-[#131d1a] text-[#bdd1c9] hover:text-[#eef5f2] hover:bg-[#1a2824] border-[#243731]'
-                            : 'bg-[#101614] text-[#6d837b] hover:text-[#9eb5ac] border-[#1c2924]'
+                            ? 'bg-[#121c19] text-[#bdd1c9] hover:text-[#eef5f2] hover:bg-[#1a2824] hover:border-[rgba(52,211,153,0.45)] border-[#22342e]'
+                            : 'bg-[#101614] text-[#5e746c] hover:text-[#8ba59b] hover:border-[#2c423b] border-[#1c2924]'
                       }`}
                     >
                       {unlocked ? (
@@ -180,11 +180,11 @@ export function BottomDock({
                           aria-hidden="true"
                         />
                       ) : (
-                        <IconLock className="w-2.5 h-2.5 text-[#6f857d] shrink-0" />
+                        <IconLock className="w-2.5 h-2.5 text-[#5e746c] shrink-0" />
                       )}
                       <span>{meta.shortName}</span>
                       {unlocked && guestCount > 0 && (
-                        <span className="text-[10px] font-mono-nums text-[#8ab8a7]">{guestCount}人</span>
+                        <span className="text-[10px] font-mono-nums tabular-nums text-[#8ba59b] whitespace-nowrap">{guestCount}人</span>
                       )}
                     </button>
                   );
@@ -193,7 +193,7 @@ export function BottomDock({
             ))}
           </div>
 
-          <div className="w-full h-px bg-[#1c2c27]" aria-hidden="true" />
+          <div className="w-full h-px bg-[#22342e]" aria-hidden="true" />
 
           {/* Tier 1: Active Venue Camera Presets */}
           <div
@@ -201,33 +201,37 @@ export function BottomDock({
             role="group"
             aria-label="監視鏡頭與視角切換"
           >
-            {visibleCameras.map((cam) => {
-              const active = activeCamera === cam.id;
-              return (
-                <button
-                  key={cam.id}
-                  type="button"
-                  onClick={() => onSelectCamera(cam.id)}
-                  aria-pressed={active}
-                  title={`${cam.code} ${cam.label}`}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#1e3a32] text-[#6ee7b7] border border-[#34d399]/60 font-medium'
-                      : 'bg-[#131d1a] text-[#9eb5ac] hover:text-[#eef5f2] hover:bg-[#1a2824] border border-transparent'
-                  }`}
-                >
-                  {cam.id === 'overview' ? (
-                    <IconOverview className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <IconCamera className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>{cam.label}</span>
-                </button>
-              );
-            })}
+            {visibleCameras.length === 0 ? (
+              <span className="py-1 text-[11px] text-[#5e746c]">暫無可用視角</span>
+            ) : (
+              visibleCameras.map((cam) => {
+                const active = activeCamera === cam.id;
+                return (
+                  <button
+                    key={cam.id}
+                    type="button"
+                    onClick={() => onSelectCamera(cam.id)}
+                    aria-pressed={active}
+                    title={`${cam.code} ${cam.label}`}
+                    className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] transition-colors whitespace-nowrap shrink-0 border ${
+                      active
+                        ? 'bg-[#13241f] text-[#6ee7b7] border-[#34d399]/60 font-medium'
+                        : 'bg-[#121c19] text-[#8ba59b] hover:text-[#eef5f2] hover:bg-[#1a2824] hover:border-[#2c423b] border-[#22342e]'
+                    }`}
+                  >
+                    {cam.id === 'overview' ? (
+                      <IconOverview className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <IconCamera className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{cam.label}</span>
+                  </button>
+                );
+              })
+            )}
           </div>
 
-          <div className="w-full h-px bg-[#1c2c27]" aria-hidden="true" />
+          <div className="w-full h-px bg-[#22342e]" aria-hidden="true" />
 
           {/* Tier 2: Live Operator Console + Stop / Resume + Management Drawers */}
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
@@ -238,26 +242,18 @@ export function BottomDock({
                 disabled={scareCd > 0 || activeGuests.length === 0}
                 onClick={onManualScare}
                 title="抓準客團經過機關時手動觸發驚嚇，累積連擊提升滿意度"
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
                   scareCd > 0 || activeGuests.length === 0
                     ? 'bg-[#121917] text-[#5e746c] border-[#1f2d28]'
-                    : 'bg-[#2a1c14] hover:bg-[#3a261a] text-[#fdba74] border-[#c26d2d]/70'
+                    : 'bg-[#1a1811] hover:bg-[#26200f] text-[#fbbf24] border-[#f59e0b]/70'
                 }`}
               >
-                <svg
-                  className="w-3.5 h-3.5 shrink-0"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                </svg>
-                <span>{scareCd > 0 ? `機關 ${scareCd}s` : '手動驚嚇'}</span>
+                <IconBolt className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-mono-nums tabular-nums">
+                  {scareCd > 0 ? `機關 ${scareCd}s` : '手動驚嚇'}
+                </span>
                 {comboCount >= 2 && (
-                  <span className="px-1 py-0.2 rounded bg-[#f59e0b] text-[#090d0c] text-[10px] font-bold font-mono-nums">
+                  <span className="px-1 py-0.2 rounded bg-[#f59e0b] text-[#090d0c] text-[10px] font-bold font-mono-nums tabular-nums">
                     x{comboCount}
                   </span>
                 )}
@@ -268,12 +264,12 @@ export function BottomDock({
                 disabled={intercomCd > 0 || activeGuests.length === 0}
                 onClick={onIntercomHint}
                 title="透過對講機給予客團語音線索，立即解除卡關狀態"
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
                   intercomCd > 0 || activeGuests.length === 0
                     ? 'bg-[#121917] text-[#5e746c] border-[#1f2d28]'
                     : stuckCount > 0
-                      ? 'bg-[#2e2411] hover:bg-[#3e3017] text-[#fcd34d] border-[#f59e0b]/80'
-                      : 'bg-[#132420] hover:bg-[#1a332d] text-[#9ee0c8] border-[#2b5245]'
+                      ? 'bg-[#1a1811] hover:bg-[#26200f] text-[#fbbf24] border-[#f59e0b]/80'
+                      : 'bg-[#13241f] hover:bg-[#1a332d] text-[#9ee0c8] border-[#2c423b]'
                 }`}
               >
                 <svg
@@ -284,13 +280,14 @@ export function BottomDock({
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  aria-hidden="true"
                 >
                   <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
                   <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
                   <line x1="12" y1="19" x2="12" y2="23" />
                   <line x1="8" y1="23" x2="16" y2="23" />
                 </svg>
-                <span>
+                <span className="font-mono-nums tabular-nums">
                   {intercomCd > 0
                     ? `提示 ${intercomCd}s`
                     : stuckCount > 0
@@ -304,13 +301,15 @@ export function BottomDock({
                 disabled={wrongTurnGuests === 0}
                 onClick={onRescueLost}
                 title="一鍵引導迷航或卡關遊客回到正確三翼走廊 [R]"
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
                   wrongTurnGuests > 0
-                    ? 'bg-[#361c12] hover:bg-[#4a2618] text-[#fdba74] border-[#f97316]/80'
+                    ? 'bg-[#1a1811] hover:bg-[#26200f] text-[#fbbf24] border-[#f59e0b]/70'
                     : 'bg-[#121917] text-[#5e746c] border-[#1f2d28]'
                 }`}
               >
-                <span>{wrongTurnGuests > 0 ? `迷航救援 (${wrongTurnGuests})` : '走廊暢通'}</span>
+                <span className="font-mono-nums tabular-nums">
+                  {wrongTurnGuests > 0 ? `迷航救援 (${wrongTurnGuests})` : '走廊暢通'}
+                </span>
               </button>
 
               <button
@@ -318,15 +317,15 @@ export function BottomDock({
                 disabled={(state.usherEscortLevel ?? 0) < 1 || sprintCd > 0}
                 onClick={onEscortSprint}
                 title="啟動 10 秒大廳領路員衝刺帶隊（三翼走廊速度 +40%）[E]"
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
                   sprintTimer > 0
-                    ? 'bg-[#2e2410] text-[#fcd34d] border-[#f59e0b]/80 font-semibold'
+                    ? 'bg-[#1a1811] text-[#fbbf24] border-[#f59e0b]/80 font-semibold'
                     : (state.usherEscortLevel ?? 0) >= 1 && sprintCd <= 0
-                      ? 'bg-[#132420] hover:bg-[#1a332d] text-[#6ee7b7] border-[#34d399]/60'
+                      ? 'bg-[#13241f] hover:bg-[#1a332d] text-[#6ee7b7] border-[#34d399]/60'
                       : 'bg-[#121917] text-[#5e746c] border-[#1f2d28]'
                 }`}
               >
-                <span>
+                <span className="font-mono-nums tabular-nums">
                   {sprintTimer > 0
                     ? `帶隊衝刺 ${sprintTimer}s`
                     : sprintCd > 0
@@ -340,12 +339,12 @@ export function BottomDock({
                 disabled={durability >= 99}
                 onClick={onQuickRepair}
                 title="檢視或立即保養目前分館設備耐久度"
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono-nums border transition-colors whitespace-nowrap ${
+                className={`hud-btn-press inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono-nums tabular-nums border transition-colors whitespace-nowrap ${
                   durability < 55
-                    ? 'bg-[#2a1515] text-[#fca5a5] border-[#993333]'
+                    ? 'bg-[#2a1515] text-[#f87171] border-[#ef4444]/60'
                     : durability < 85
-                      ? 'bg-[#262012] text-[#fcd34d] border-[#8c6a22]'
-                      : 'bg-[#121c19] text-[#7fb5a1] border-[#21332c]'
+                      ? 'bg-[#1a1811] text-[#fbbf24] border-[#f59e0b]/60'
+                      : 'bg-[#121c19] text-[#7fb5a1] border-[#2c423b]'
                 }`}
               >
                 <span>耐久 {durability}%</span>
@@ -360,7 +359,7 @@ export function BottomDock({
                 <button
                   type="button"
                   onClick={onResume}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e] transition-colors whitespace-nowrap"
+                  className="hud-btn-press inline-flex items-center gap-1.5 px-3 py-1 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e] transition-colors whitespace-nowrap"
                 >
                   <IconPlay className="w-3.5 h-3.5" />
                   <span>恢復接客</span>
@@ -370,10 +369,10 @@ export function BottomDock({
                   <button
                     type="button"
                     onClick={isStopping ? onResume : onGracefulStop}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
+                    className={`hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
                       isStopping
-                        ? 'bg-[#2a2312] text-[#fbbf24] border-[#b47c24]/60 hover:bg-[#382e17]'
-                        : 'bg-[#15201d] text-[#d5e3dd] border-[#293d37] hover:bg-[#1d2d28]'
+                        ? 'bg-[#1a1811] text-[#fbbf24] border-[#f59e0b]/60 hover:bg-[#26200f]'
+                        : 'bg-[#121c19] text-[#dce7e2] border-[#2c423b] hover:bg-[#1a2824]'
                     }`}
                     title="等待本館目前客團結束後進入停工，免賠償且不影響其他分館"
                   >
@@ -383,7 +382,7 @@ export function BottomDock({
                   <button
                     type="button"
                     onClick={onForcedStop}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-[#271616] hover:bg-[#381e1e] text-[#fca5a5] border border-[#7f2d2d]/60 transition-colors whitespace-nowrap"
+                    className="hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-[#2a1515] hover:bg-[#3a1d1d] text-[#f87171] border border-[#ef4444]/60 transition-colors whitespace-nowrap"
                     title="立即帶離本館場內遊客並施工"
                   >
                     <IconAlert className="w-3.5 h-3.5" />
@@ -401,7 +400,7 @@ export function BottomDock({
                 [
                   { id: 'upgrades', label: '升級樹', icon: IconWrench },
                   { id: 'staff', label: '人員與行銷', icon: IconOverview },
-                  { id: 'empire', label: '帝國策略', icon: IconAlert },
+                  { id: 'empire', label: '帝國策略', icon: IconOverview },
                   { id: 'v3hub', label: '商業中心', icon: IconChart },
                   { id: 'v4flagship', label: '旗艦總部', icon: IconOverview },
                   { id: 'v5master', label: '典藏中心', icon: IconClipboard },
@@ -423,10 +422,10 @@ export function BottomDock({
                     role="tab"
                     aria-selected={active}
                     onClick={() => onOpenDrawer(active ? null : tab.id)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`hud-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap border ${
                       active
-                        ? 'bg-[#f59e0b] text-[#090d0c] font-semibold'
-                        : 'bg-[#15201d] text-[#c3d5ce] hover:bg-[#1e2f2a] hover:text-[#eef5f2]'
+                        ? 'bg-[#34d399] text-[#07110e] font-semibold border-[#34d399]'
+                        : 'bg-[#121c19] text-[#c3d5ce] hover:bg-[#1a2824] hover:text-[#eef5f2] border-[#22342e]'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />

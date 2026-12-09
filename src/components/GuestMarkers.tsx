@@ -19,7 +19,7 @@ function getActionBadge(
     case 'registering':
       return {
         label: '登記領證',
-        color: '#93c5fd',
+        color: '#7dd3fc',
         icon: <IconClipboard className="w-3 h-3" />,
       };
     case 'scared':
@@ -31,7 +31,7 @@ function getActionBadge(
     case 'fleeing':
       return {
         label: '驚慌折返',
-        color: '#fb7185',
+        color: '#f87171',
         icon: <IconBolt className="w-3 h-3" />,
       };
     case 'solving':
@@ -56,7 +56,7 @@ function getActionBadge(
     case 'wrong_turn':
       return {
         label: '走錯岔路',
-        color: '#f97316',
+        color: '#f59e0b',
         icon: <IconAlert className="w-3 h-3" />,
       };
     case 'photographing':
@@ -75,19 +75,19 @@ function getActionBadge(
               : activeVenue === 'morgue'
                 ? '高壓異響'
                 : '聽取錄音',
-        color: '#fcd34d',
+        color: '#fbbf24',
         icon: <IconTape className="w-3 h-3" />,
       };
     case 'portal_transit':
       return {
         label: '折疊傳送',
-        color: '#22e3a8',
+        color: '#34d399',
         icon: <IconBolt className="w-3 h-3" />,
       };
     case 'evacuating':
       return {
         label: '緊急撤離',
-        color: '#fca5a5',
+        color: '#f87171',
         icon: <IconAlert className="w-3 h-3" />,
       };
     default:
@@ -103,6 +103,12 @@ export function GuestMarkers({ markers, activeVenue = 'hospital' }: GuestMarkers
       {markers.map((m) => {
         const badge = getActionBadge(m.action, activeVenue);
         if (!badge) return null;
+        const alertAction =
+          m.action === 'scared' ||
+          m.action === 'fleeing' ||
+          m.action === 'stuck' ||
+          m.action === 'wrong_turn' ||
+          m.action === 'evacuating';
         return (
           <div
             key={m.id}
@@ -110,9 +116,7 @@ export function GuestMarkers({ markers, activeVenue = 'hospital' }: GuestMarkers
             style={{
               left: `${m.x}px`,
               top: `${m.y}px`,
-              borderColor: m.action === 'wrong_turn' || m.action === 'stuck' || m.action === 'scared'
-                ? badge.color
-                : 'rgba(60, 88, 78, 0.72)',
+              borderColor: alertAction ? badge.color : 'rgba(60, 88, 78, 0.72)',
               color: badge.color,
             }}
           >

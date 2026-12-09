@@ -34,6 +34,7 @@ export const THEME_PORTAL_COLORS: Record<
   subway: { hex: 0x0ea5e9, css: '#0ea5e9', label: '06 廢棄地鐵站' },
   cruise: { hex: 0x14b8a6, css: '#14b8a6', label: '07 沉沒深海郵輪' },
   observatory: { hex: 0xa78bfa, css: '#a78bfa', label: '08 廢棄天文觀測塔' },
+  amusement: { hex: 0xd946ef, css: '#d946ef', label: '09 廢棄遊樂園' },
 };
 
 export const RETURN_PORTAL_IDLE_HEX = 0x526175;
@@ -162,6 +163,15 @@ export const VENUE_META: Record<VenueThemeId, VenueDisplayMeta> = {
     fullName: '第八主題館：廢棄天文觀測塔',
     accentHex: '#a78bfa',
     portalX: -8.4,
+  },
+  amusement: {
+    themeId: 'amusement',
+    doorCode: '09',
+    tierLabel: '第九主題館',
+    shortName: '廢棄遊樂園',
+    fullName: '第九主題館：廢棄遊樂園',
+    accentHex: '#d946ef',
+    portalX: -12.6,
   },
   morgue: {
     themeId: 'morgue',
@@ -2018,6 +2028,20 @@ export const EXPANSION_BLUEPRINTS: ExpansionVenueDef[] = [
     summary: '解封大廳 08 號星紫折疊門並開啟終極八號館「廢棄天文觀測塔」，全館最高 $650 旗艦票價與星際壓迫演出。',
     statusLabel: '星界巔峰',
   },
+  {
+    id: 'venue_amusement',
+    themeId: 'amusement',
+    cameraPresetId: 'overview',
+    name: '第九主題館：廢棄遊樂園',
+    orientation: '夜間荒園嘉年華 · 鏽蝕過山車、停擺旋轉木馬與錯位鏡迷宮',
+    paletteDesc: '疲舊紫紅霓虹、褪色金欄杆、鏡面冷銀反光與貼地薄霧',
+    requiredCash: 30000,
+    requiredReputation: 94,
+    passiveRevenueBonus: 1800,
+    reputationBonus: 12,
+    summary: '解封大廳 09 號紫紅折疊門並開啟「廢棄遊樂園」：鬼屋過山車、停擺旋轉木馬、鏡迷宮，以及跳樓機、小丑屋、殭屍列車、尖叫鬼屋等十項園內設施。',
+    statusLabel: '荒園嘉年華',
+  },
 ];
 
 export const GUEST_NAMES = [
@@ -2118,6 +2142,26 @@ export const STAFF_ROSTER_CATALOG: StaffCatalogDef[] = [
     skill: 10,
     specialty: '全能型總控工程師，大幅穩定高壓機關與配電負荷',
   },
+  {
+    id: 'staff_actor_circus',
+    name: '羅魅影',
+    role: 'actor',
+    title: '馬戲團伏線演員',
+    hireCost: 980,
+    salaryPerSession: 66,
+    skill: 8,
+    specialty: '擅長遊樂園小丑屋與旋轉杯埋伏演出，鏡迷宮錯位引導反應靈活',
+  },
+  {
+    id: 'staff_tech_rides',
+    name: '桂鐵輪',
+    role: 'technician',
+    title: '遊樂設施維修技師',
+    hireCost: 920,
+    salaryPerSession: 58,
+    skill: 8,
+    specialty: '負責過山車軌道、摩天輪吊艙與碰碰車電桿網格的緊急搶修',
+  },
 ];
 
 // === v0.9 客群細分與行銷檔期 ===
@@ -2165,6 +2209,34 @@ export const GUEST_SEGMENTS: Record<
     puzzleRange: [0.45, 0.82],
     curiosityRange: [0.7, 0.98],
     spendMultiplier: 1.22,
+  },
+  night_student: {
+    label: '夜探學生團',
+    boldnessRange: [0.25, 0.55],
+    puzzleRange: [0.45, 0.8],
+    curiosityRange: [0.7, 0.99],
+    spendMultiplier: 0.9,
+  },
+  vip: {
+    label: 'VIP 會員',
+    boldnessRange: [0.4, 0.7],
+    puzzleRange: [0.4, 0.8],
+    curiosityRange: [0.5, 0.8],
+    spendMultiplier: 1.25,
+  },
+  reporter: {
+    label: '臥底記者',
+    boldnessRange: [0.5, 0.8],
+    puzzleRange: [0.5, 0.85],
+    curiosityRange: [0.7, 0.95],
+    spendMultiplier: 1.0,
+  },
+  medium: {
+    label: '通靈靈媒',
+    boldnessRange: [0.9, 1.0],
+    puzzleRange: [0.4, 0.7],
+    curiosityRange: [0.6, 0.9],
+    spendMultiplier: 1.1,
   },
 };
 
@@ -2710,6 +2782,19 @@ export const INTERACTIVE_PROP_HOTSPOTS: InteractivePropHotspot[] = [
   { id: 'prop_cruise_sonar', venueTheme: 'cruise', name: '船長艦橋深海聲納鳴笛', x: -1.5, y: 1.5, z: -13.0, cooldownSeconds: 10 },
   { id: 'prop_obs_orrery', venueTheme: 'observatory', name: '黃銅星象儀超速反轉', x: -1.5, y: 2.6, z: -3.2, cooldownSeconds: 8 },
   { id: 'prop_obs_telescope', venueTheme: 'observatory', name: '巨型望遠鏡轉向爆閃', x: -1.5, y: 2.5, z: -11.5, cooldownSeconds: 10 },
+  { id: 'prop_amu_coaster', venueTheme: 'amusement', name: '鬼屋過山車車廂餘燼', x: -6.0, y: 1.0, z: -4.0, cooldownSeconds: 9 },
+  { id: 'prop_amu_carousel', venueTheme: 'amusement', name: '旋轉木馬串燈呼吸閃爍', x: 0.0, y: 2.6, z: 0.0, cooldownSeconds: 8 },
+  { id: 'prop_amu_mirror', venueTheme: 'amusement', name: '鏡迷宮錯位假門', x: 6.0, y: 1.6, z: -2.0, cooldownSeconds: 9 },
+  { id: 'prop_amu_01_drop', venueTheme: 'amusement', name: 'AMU-01 跳樓機頂點靜止', x: -9.0, y: 6.0, z: -10.0, cooldownSeconds: 12 },
+  { id: 'prop_amu_02_clown', venueTheme: 'amusement', name: 'AMU-02 小丑屋埋伏假人', x: -4.0, y: 1.2, z: -11.0, cooldownSeconds: 9 },
+  { id: 'prop_amu_03_train', venueTheme: 'amusement', name: 'AMU-03 殭屍列車前撲', x: 2.0, y: 1.0, z: -12.0, cooldownSeconds: 9 },
+  { id: 'prop_amu_04_scream', venueTheme: 'amusement', name: 'AMU-04 尖叫鬼屋黑暗迴聲', x: 8.0, y: 1.2, z: -9.0, cooldownSeconds: 10 },
+  { id: 'prop_amu_05_teacup', venueTheme: 'amusement', name: 'AMU-05 旋轉杯人頭浮現', x: -2.0, y: 0.9, z: 4.0, cooldownSeconds: 11 },
+  { id: 'prop_amu_06_wheel', venueTheme: 'amusement', name: 'AMU-06 死亡摩天輪吊艙搖擺', x: 7.0, y: 4.0, z: 3.0, cooldownSeconds: 11 },
+  { id: 'prop_amu_07_boat', venueTheme: 'amusement', name: 'AMU-07 幽靈船船底敲擊', x: -7.0, y: 0.8, z: 7.0, cooldownSeconds: 10 },
+  { id: 'prop_amu_08_bumper', venueTheme: 'amusement', name: 'AMU-08 喪屍碰碰車撞擊', x: 3.0, y: 0.8, z: 8.0, cooldownSeconds: 8 },
+  { id: 'prop_amu_09_nursery', venueTheme: 'amusement', name: 'AMU-09 恐怖嬰兒房同步啼哭', x: -3.0, y: 1.0, z: 11.0, cooldownSeconds: 11 },
+  { id: 'prop_amu_10_circus', venueTheme: 'amusement', name: 'AMU-10 午夜馬戲團帳篷', x: 0.0, y: 2.0, z: 13.0, cooldownSeconds: 12 },
 ];
 
 // === #03 驚嚇演員各館埋伏點 ===
@@ -2747,6 +2832,11 @@ export const AMBUSH_SPOTS: Record<VenueThemeId, { id: string; x: number; z: numb
     { id: 'amb_o1', x: 3.2, z: -3.2 },
     { id: 'amb_o2', x: 5.4, z: -9.8 },
   ],
+  amusement: [
+    { id: 'amb_a1', x: -4.2, z: -2.4 },
+    { id: 'amb_a2', x: 5.6, z: -8.6 },
+    { id: 'amb_a3', x: 2.4, z: 6.8 },
+  ],
 };
 
 // === #04 停工期可自由配置之節點機關插槽 ===
@@ -2769,4 +2859,6 @@ export const PROP_SLOTS: PropSlotDef[] = [
   { id: 'slot_cruise_2', venueTheme: 'cruise', label: '船長艦橋操舵室', x: -1.5, z: -12.4, defaultMode: 'scare' },
   { id: 'slot_obs_1', venueTheme: 'observatory', label: '星圖門廳入口', x: -3.2, z: 6.8, defaultMode: 'atmosphere' },
   { id: 'slot_obs_2', venueTheme: 'observatory', label: '巨型望遠鏡穹頂', x: -1.5, z: -11.5, defaultMode: 'scare' },
+  { id: 'slot_amu_1', venueTheme: 'amusement', label: '售票拱門與攤位區', x: -8.0, z: 8.0, defaultMode: 'atmosphere' },
+  { id: 'slot_amu_2', venueTheme: 'amusement', label: '鏡迷宮通道口', x: 5.0, z: -1.0, defaultMode: 'scare' },
 ];

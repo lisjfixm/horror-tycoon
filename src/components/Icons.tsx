@@ -54,7 +54,7 @@ export function TitleEmblemSvg({ className = 'w-full max-w-md' }: IconProps) {
       <text
         x="84"
         y="88"
-        fill="#9cb4ab"
+        fill="#8ba59b"
         fontSize="13"
         fontWeight="400"
         letterSpacing="0.12em"
@@ -218,7 +218,7 @@ export function IconLock({ className = 'w-4 h-4' }: IconProps) {
 
 export function IconCheck({ className = 'w-4 h-4' }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
       <polyline points="20 6 9 17 4 12" />
     </svg>
   );

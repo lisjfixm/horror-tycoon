@@ -57,7 +57,7 @@ export function V5MasterPanel({
       {/* Top KPI & Batch Action Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3 rounded border border-[#2a4a3f] bg-[#0f1d18]">
-          <div className="text-[11px] text-[#7ea698]">典藏總完成度</div>
+          <div className="text-[11px] text-[#7f988f]">典藏總完成度</div>
           <div className="text-base font-bold font-mono-nums text-[#34d399] mt-0.5">
             {totalDone} / {totalCatalogCount} 項
           </div>
@@ -78,14 +78,14 @@ export function V5MasterPanel({
           <button
             type="button"
             onClick={onAutoInvestBatch}
-            className="py-1 px-2 rounded text-[11px] font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]"
+            className="hud-btn-press py-1 px-2 rounded text-[11px] font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]"
           >
             一鍵投資 5 項最划算
           </button>
           <button
             type="button"
             onClick={onEnableRecommendedPolicies}
-            className="py-1 px-2 rounded text-[11px] font-medium bg-[#1a2f28] hover:bg-[#244036] text-[#6ee7b7] border border-[#2a4a3f]"
+            className="hud-btn-press py-1 px-2 rounded text-[11px] font-medium bg-[#1a2f28] hover:bg-[#244036] text-[#6ee7b7] border border-[#2a4a3f]"
           >
             一鍵啟用正向政策
           </button>
@@ -101,10 +101,10 @@ export function V5MasterPanel({
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`px-2.5 py-1.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+            className={`hud-btn-press px-2.5 py-1.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
               tab === t.id
                 ? 'bg-[#1f3a31] text-[#6ee7b7] border border-[#34d399]/60'
-                : 'bg-[#121c19] text-[#9eb4ab] hover:text-[#eef5f2] border border-transparent'
+                : 'bg-[#121c19] text-[#8ba59b] hover:text-[#eef5f2] border border-transparent'
             }`}
           >
             {t.label}
@@ -126,15 +126,15 @@ export function V5MasterPanel({
               >
                 <div>
                   <div className="text-xs font-semibold text-[#eef5f2]">{p.name}</div>
-                  <div className="text-[11px] text-[#8ba49b] mt-0.5">{p.effectSummary}</div>
+                  <div className="text-[11px] text-[#8ba59b] mt-0.5">{p.effectSummary}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => onTogglePolicy(p.id)}
-                  className={`px-3 py-1 rounded text-xs font-semibold whitespace-nowrap ${
+                  className={`hud-btn-press px-3 py-1 rounded text-xs font-semibold whitespace-nowrap ${
                     active
                       ? 'bg-[#34d399] text-[#07110e]'
-                      : 'bg-[#172420] hover:bg-[#22352f] text-[#b4c8c0]'
+                      : 'bg-[#172420] hover:bg-[#22352f] text-[#dce7e2]'
                   }`}
                 >
                   {active ? '實施中' : '啟用'}
@@ -160,7 +160,7 @@ export function V5MasterPanel({
                     {found ? '已收藏 (+$45/場)' : '未尋獲'}
                   </span>
                 </div>
-                <div className="text-[11px] text-[#8fa79e]">解鎖條件：{r.hint}</div>
+                <div className="text-[11px] text-[#8ba59b]">解鎖條件：{r.hint}</div>
               </div>
             );
           })}
@@ -185,7 +185,7 @@ export function V5MasterPanel({
                   type="button"
                   disabled={owned || !canAfford}
                   onClick={() => onBuyUpgrade(u.id)}
-                  className={`px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap ${
+                  className={`hud-btn-press px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap ${
                     owned
                       ? 'bg-[#162b23] text-[#34d399]'
                       : canAfford

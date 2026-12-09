@@ -36,10 +36,10 @@ export function V9PrestigePanel({
       <div className="hud-card rounded-xl border border-[#f59e0b]/45 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-[#fef3c7]">
+            <h3 className="text-sm font-semibold text-[#fbbf24]">
               二周目品牌轉生殿堂（已轉生 {v9?.ascensionCount ?? 0} 次）
             </h3>
-            <p className="text-[11px] text-[#cbb88b] mt-0.5">
+            <p className="text-[11px] text-[#b4a178] mt-0.5">
               將現有六館與營收轉化為永久「驚魂星塵」，每次轉生全館收益永久 +25% 並保留所有星塵天賦
             </p>
           </div>
@@ -51,8 +51,8 @@ export function V9PrestigePanel({
                 onClick={() => setConfirmAscend(true)}
                 className={`hud-btn-press px-3.5 py-1.5 rounded-md text-xs font-semibold ${
                   ascCheck.allowed
-                    ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#0c0a06]'
-                    : 'bg-[#222019] text-[#78705e] cursor-not-allowed'
+                    ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#07110e]'
+                    : 'bg-[#222019] text-[#5e746c] cursor-not-allowed'
                 }`}
               >
                 {ascCheck.allowed ? `啟動轉生 (+${ascCheck.shards} 星塵)` : '尚未達成轉生條件'}
@@ -65,14 +65,14 @@ export function V9PrestigePanel({
                     setConfirmAscend(false);
                     onAscend();
                   }}
-                  className="px-3 py-1.5 rounded text-xs font-semibold bg-[#ef4444] hover:bg-[#f87171] text-white"
+                  className="hud-btn-press px-3 py-1.5 rounded text-xs font-semibold bg-[#ef4444] hover:bg-[#f87171] text-white"
                 >
                   確認轉生 (+{ascCheck.shards} 星塵)
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmAscend(false)}
-                  className="px-2.5 py-1.5 rounded text-xs bg-[#1e2623] text-[#a8beb5]"
+                  className="hud-btn-press px-2.5 py-1.5 rounded text-xs bg-[#1e2623] text-[#8ba59b]"
                 >
                   取消
                 </button>
@@ -136,10 +136,10 @@ export function V9PrestigePanel({
               >
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-[#eef5f2]">{tal.name}</div>
-                  <p className="text-[11px] text-[#8da69c] mt-0.5">{tal.summary}</p>
+                  <p className="text-[11px] text-[#8ba59b] mt-0.5">{tal.summary}</p>
                 </div>
                 {owned ? (
-                  <span className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#2e240f] text-[#fcd34d] whitespace-nowrap">
+                  <span className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#2e240f] text-[#fbbf24] whitespace-nowrap">
                     已習得
                   </span>
                 ) : (
@@ -147,10 +147,10 @@ export function V9PrestigePanel({
                     type="button"
                     disabled={!canAfford}
                     onClick={() => onBuyTalent(tal.id)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold whitespace-nowrap transition-colors ${
+                    className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold whitespace-nowrap transition-colors ${
                       canAfford
-                        ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#0c0a06]'
-                        : 'bg-[#1a2420] text-[#5e756c] cursor-not-allowed'
+                        ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#07110e]'
+                        : 'bg-[#1a2420] text-[#5e746c] cursor-not-allowed'
                     }`}
                   >
                     {tal.shardCost} 星塵
@@ -193,7 +193,7 @@ export function V9PrestigePanel({
                       {rival.name}{' '}
                       <span className="text-[10px] font-normal text-[#7f988f]">· {rival.city}</span>
                     </div>
-                    <div className="text-[10px] font-mono-nums text-[#8da69c]">
+                    <div className="text-[10px] font-mono-nums text-[#8ba59b]">
                       目標評分 {rival.targetScore.toLocaleString()}
                     </div>
                   </div>
@@ -207,12 +207,12 @@ export function V9PrestigePanel({
                   <button
                     type="button"
                     onClick={() => onClaimRivalBounty(rival.id)}
-                    className="px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold bg-[#34d399] hover:bg-[#4ade80] text-[#07110e] whitespace-nowrap"
+                    className="hud-btn-press px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold bg-[#34d399] hover:bg-[#4ade80] text-[#07110e] whitespace-nowrap"
                   >
                     領取 +${rival.bountyCash.toLocaleString()}
                   </button>
                 ) : (
-                  <span className="text-[11px] font-mono-nums text-[#677f76] whitespace-nowrap">
+                  <span className="text-[11px] font-mono-nums text-[#5e746c] whitespace-nowrap">
                     獎金 ${rival.bountyCash.toLocaleString()}
                   </span>
                 )}

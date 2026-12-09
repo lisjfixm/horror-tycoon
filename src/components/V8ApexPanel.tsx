@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { IconLock } from './Icons';
 import type { GameState } from '../game/types';
 import {
   V8_CATEGORIES,
@@ -53,7 +54,7 @@ export function V8ApexPanel({
             <button
               type="button"
               onClick={() => onBuyBatch(10)}
-              className="hud-btn-press px-3 py-1.5 rounded-md text-xs font-semibold bg-[#f59e0b] hover:bg-[#fbbf24] text-[#0b100e]"
+              className="hud-btn-press px-3 py-1.5 rounded-md text-xs font-semibold bg-[#f59e0b] hover:bg-[#fbbf24] text-[#07110e]"
             >
               一鍵掃貨 10 項
             </button>
@@ -112,10 +113,10 @@ export function V8ApexPanel({
           <button
             type="button"
             onClick={() => setSelectedCategory('all')}
-            className={`px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
+            className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
               selectedCategory === 'all'
                 ? 'bg-[#223d34] text-[#eef5f2] border-[#34d399]'
-                : 'bg-[#121c19] text-[#8da69c] border-[#21332c] hover:text-[#eef5f2]'
+                : 'bg-[#121c19] text-[#8ba59b] border-[#21332c] hover:text-[#eef5f2]'
             }`}
           >
             全部分類 ({V8_UPGRADES.length})
@@ -129,10 +130,10 @@ export function V8ApexPanel({
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
+                className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
                   active
                     ? 'bg-[#223d34] text-[#eef5f2] border-[#34d399]'
-                    : 'bg-[#121c19] text-[#8da69c] border-[#21332c] hover:text-[#eef5f2]'
+                    : 'bg-[#121c19] text-[#8ba59b] border-[#21332c] hover:text-[#eef5f2]'
                 }`}
               >
                 {cat.shortLabel} ({catOwned}/{catInCategory.length})
@@ -151,10 +152,10 @@ export function V8ApexPanel({
               key={key}
               type="button"
               onClick={() => setStatusFilter(key)}
-              className={`px-2 py-1 rounded text-[11px] transition-colors ${
+              className={`hud-btn-press px-2 py-1 rounded text-[11px] transition-colors ${
                 statusFilter === key
                   ? 'bg-[#34d399] text-[#07110e] font-semibold'
-                  : 'bg-[#14201c] text-[#8da69c] hover:text-[#eef5f2]'
+                  : 'bg-[#14201c] text-[#8ba59b] hover:text-[#eef5f2]'
               }`}
             >
               {label}
@@ -164,6 +165,12 @@ export function V8ApexPanel({
       </div>
 
       {/* Upgrade Grid */}
+      {filteredUpgrades.length === 0 ? (
+        <div className="flex items-center gap-2.5 p-4 rounded-md border border-[#1f302a] bg-[#0e1614] text-[#7f988f]">
+          <IconLock className="w-4 h-4 shrink-0" />
+          <span className="text-[11px] leading-relaxed">目前此分類與狀態下尚無可列出的升級項目，請切換篩選條件查看。</span>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
         {filteredUpgrades.map((u) => {
           const owned = ownedSet.has(u.id);
@@ -182,17 +189,17 @@ export function V8ApexPanel({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#eef5f2]">{u.name}</span>
                   <span
-                    className="text-[10px] px-1.5 py-0.5 rounded bg-[#15221e] text-[#9bb3aa] whitespace-nowrap"
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-[#15221e] text-[#8ba59b] whitespace-nowrap"
                     style={{ borderLeft: `2px solid ${catMeta?.accentHex ?? '#34d399'}` }}
                   >
                     {catMeta?.shortLabel}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#8da69c] mt-1 leading-relaxed">{u.summary}</p>
+                <p className="text-[11px] text-[#8ba59b] mt-1 leading-relaxed">{u.summary}</p>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#1a2924]">
-                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-nums text-[#a8c2b7]">
+                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-nums text-[#8ba59b]">
                   <span className="text-[#f59e0b]">+${u.cashPerSession}/場</span>
                   {u.satisfactionBonus > 0 && <span className="text-[#34d399]">滿意+{u.satisfactionBonus}</span>}
                   {u.wearReductionPct > 0 && <span className="text-[#7dd3fc]">耗損-{u.wearReductionPct}%</span>}
@@ -208,10 +215,10 @@ export function V8ApexPanel({
                     type="button"
                     disabled={!affordable}
                     onClick={() => onBuyUpgrade(u.id)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold whitespace-nowrap transition-colors ${
+                    className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-mono-nums font-semibold whitespace-nowrap transition-colors ${
                       affordable
                         ? 'bg-[#34d399] hover:bg-[#4ade80] text-[#07110e]'
-                        : 'bg-[#1a2522] text-[#5e756c] cursor-not-allowed'
+                        : 'bg-[#1a2522] text-[#5e746c] cursor-not-allowed'
                     }`}
                   >
                     ${u.cost.toLocaleString()}
@@ -222,6 +229,7 @@ export function V8ApexPanel({
           );
         })}
       </div>
+      )}
     </div>
   );
 }

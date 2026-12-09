@@ -60,6 +60,12 @@ const VENUE_ACCENTS: Record<VenueThemeId, { dot: string; border: string; badge: 
     badge: '04 停屍間高壓翼',
     shortLabel: '擴充翼 · 停屍間高壓翼',
   },
+  amusement: {
+    dot: '#d946ef',
+    border: 'rgba(217, 70, 239, 0.45)',
+    badge: '09 廢棄遊樂園',
+    shortLabel: '第九館 · 廢棄遊樂園',
+  },
 };
 
 export function SettlementToast({
@@ -93,16 +99,18 @@ export function SettlementToast({
     : `-$${Math.abs(report.netProfit).toLocaleString()}`;
   const progressPct = Math.max(0, Math.min(100, (remainingMs / durationMs) * 100));
   const secondsLeft = Math.max(1, Math.ceil(remainingMs / 1000));
+  const urgent = remainingMs <= 3000;
+  const barColor = urgent ? '#f87171' : isPositive ? accent.dot : '#f87171';
 
   return (
     <div
       data-testid="settlement-toast"
       role="status"
       aria-live="polite"
-      className="fixed top-[66px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
+      className="fixed top-[68px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
     >
       <div
-        className="hud-glass hud-modal-in relative flex items-stretch overflow-hidden rounded-xl shadow-2xl transition-transform hover:scale-[1.01]"
+        className="hud-glass hud-modal-in relative flex items-stretch overflow-hidden rounded-xl shadow-2xl"
         style={{
           backgroundColor: 'rgba(10, 17, 15, 0.92)',
           border: `1px solid ${accent.border}`,
@@ -113,7 +121,7 @@ export function SettlementToast({
           type="button"
           data-testid="settlement-toast-open"
           onClick={() => onInspect(report)}
-          className="flex items-center gap-3.5 px-4 py-2.5 text-left hover:bg-white/[0.04] transition-colors cursor-pointer"
+          className="hud-btn-press flex items-center gap-3.5 px-4 py-2.5 text-left hover:bg-white/[0.06] transition-colors cursor-pointer"
         >
           <span
             className="w-8 h-8 rounded flex items-center justify-center shrink-0"
@@ -127,25 +135,29 @@ export function SettlementToast({
           </span>
 
           <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-2 text-[11px] text-[#9eb4ab]">
+            <div className="flex items-center gap-2 text-[11px] text-[#8ba59b]">
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ backgroundColor: accent.dot }}
               />
-              <span className="truncate font-medium text-[#d2e2dc]">{accent.badge}</span>
-              <span className="text-[#5e776e]">·</span>
-              <span className="font-mono-nums text-[#839b92]">第 {report.sessionNumber} 場結算</span>
+              <span className="truncate font-medium text-[#dce7e2]">{accent.badge}</span>
+              <span className="text-[#5e746c]">·</span>
+              <span className="font-mono-nums text-[#7f988f]">第 {report.sessionNumber} 場結算</span>
             </div>
             <div className="flex items-baseline gap-2.5 mt-0.5">
               <span
                 data-testid="settlement-toast-amount"
-                className={`text-lg font-bold font-mono-nums leading-none ${
+                className={`text-lg font-bold font-mono-nums tabular-nums leading-none whitespace-nowrap ${
                   isPositive ? 'text-[#fbbf24]' : 'text-[#f87171]'
                 }`}
               >
                 {formattedAmount}
               </span>
-              <span className="text-[11px] text-[#8ba69c] whitespace-nowrap">
+              <span
+                className={`text-[11px] whitespace-nowrap ${
+                  urgent ? 'text-[#f87171]' : 'text-[#8ba59b]'
+                }`}
+              >
                 點擊查看詳情（{secondsLeft}s）
               </span>
             </div>
@@ -156,7 +168,7 @@ export function SettlementToast({
           type="button"
           onClick={onDismiss}
           aria-label="關閉結算通知"
-          className="px-2.5 flex items-center justify-center border-l border-[#1e302a] text-[#7c958c] hover:text-[#eef5f2] hover:bg-white/[0.04] transition-colors cursor-pointer"
+          className="hud-btn-press px-2.5 flex items-center justify-center border-l border-[#1e302a] text-[#7f988f] hover:text-[#eef5f2] hover:bg-white/[0.04] transition-colors cursor-pointer"
         >
           <IconClose className="w-3.5 h-3.5" />
         </button>
@@ -166,7 +178,7 @@ export function SettlementToast({
           className="absolute bottom-0 left-0 h-[2px] transition-[width] duration-100 ease-linear"
           style={{
             width: `${progressPct}%`,
-            backgroundColor: isPositive ? accent.dot : '#f87171',
+            backgroundColor: barColor,
           }}
         />
       </div>

@@ -20,7 +20,10 @@ export type ScareStingKind =
   | 'taxi_horn'
   | 'relic_discover'
   | 'policy_switch'
-  | 'cinema_curtain';
+  | 'cinema_curtain'
+  | 'boat_knock'
+  | 'baby_cries'
+  | 'circus_chorus';
 
 /**
  * 100% Procedural Web Audio API synthesizer for 驚魂館 Tycoon v1.0.
@@ -40,6 +43,7 @@ export class SoundEngine {
   private rainSource: AudioBufferSourceNode | null = null;
   private outsideWeather: WeatherId = 'clear';
   private activeCamera: CameraPresetId = 'overview';
+  private knockStreak = 0;
 
   public isMuted(): boolean {
     return this.muted;
@@ -107,6 +111,7 @@ export class SoundEngine {
       subway: { type: 'sawtooth', freq: 42, subFreq: 84, cutoff: 130 },
       cruise: { type: 'sine', freq: 36, subFreq: 72, cutoff: 110 },
       observatory: { type: 'triangle', freq: 54, subFreq: 108, cutoff: 170 },
+      amusement: { type: 'sawtooth', freq: 58, subFreq: 116, cutoff: 150 },
     };
     const p = profiles[theme] ?? profiles.hospital;
     this.ambientOsc.type = p.type;
@@ -224,6 +229,10 @@ export class SoundEngine {
     }
   }
 
+  public resetKnockStreak(): void {
+    this.knockStreak = 0;
+  }
+
   public playClick(): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
@@ -301,6 +310,70 @@ export class SoundEngine {
       gain.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + 0.3);
+      return;
+    }
+
+    if (kind === 'boat_knock') {
+      // AMU-07 幽靈船：低沉木質敲擊；連續呼叫時次數累進，音色漸沉、力度漸強
+      this.knockStreak += 1;
+      const streak = Math.min(this.knockStreak, 12);
+      const baseFreq = 150 - streak * 3;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.55, now + 0.18);
+      const thumpGain = 0.05 + streak * 0.004;
+      gain.gain.setValueAtTime(thumpGain, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+      return;
+    }
+
+    if (kind === 'baby_cries') {
+      // AMU-09 嬰兒房：多聲部同步啼哭合唱，帶顫音與下滑音
+      const voices = [620, 740, 880];
+      voices.forEach((f, idx) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        const lfo = ctx.createOscillator();
+        const lfoGain = ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(f, now);
+        o.frequency.exponentialRampToValueAtTime(f * 0.7, now + 0.5);
+        lfo.type = 'sine';
+        lfo.frequency.value = 7 + idx;
+        lfoGain.gain.value = f * 0.06;
+        lfo.connect(lfoGain);
+        lfoGain.connect(o.frequency);
+        g.gain.setValueAtTime(0.028, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(now);
+        lfo.start(now);
+        o.stop(now + 0.58);
+        lfo.stop(now + 0.58);
+      });
+      return;
+    }
+
+    if (kind === 'circus_chorus') {
+      // AMU-10 午夜馬戲團：低沉不諧和人聲合唱 drone，單一冷光下襯底
+      const voices = [110, 116.5, 130.8];
+      voices.forEach((f, idx) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f, now);
+        g.gain.setValueAtTime(0.018, now + idx * 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(now + idx * 0.05);
+        o.stop(now + 1.45);
+      });
       return;
     }
 

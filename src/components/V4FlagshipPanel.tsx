@@ -45,9 +45,9 @@ export function V4FlagshipPanel({
       {/* Executive Scorecard & Smart Auto-Invest Header */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3 rounded border border-[#2a4a3f] bg-[#0f1d18]">
-          <div className="text-[11px] text-[#7ea698]">企業營運綜合等級</div>
+          <div className="text-[11px] text-[#7f988f]">企業營運綜合等級</div>
           <div className="text-xl font-bold font-mono-nums text-[#f59e0b] mt-0.5">
-            {exec.grade} 級 <span className="text-xs font-normal text-[#8fa79e]">({exec.score}/100)</span>
+            {exec.grade} 級 <span className="text-xs font-normal text-[#8ba59b]">({exec.score}/100)</span>
           </div>
         </div>
         <div className="p-3 rounded border border-[#22342e] bg-[#101816]">
@@ -67,7 +67,7 @@ export function V4FlagshipPanel({
           <button
             type="button"
             onClick={onAutoInvest}
-            className="mt-1 py-1 px-2 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]"
+            className="hud-btn-press mt-1 py-1 px-2 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]"
           >
             一鍵投資最划算設施
           </button>
@@ -79,7 +79,7 @@ export function V4FlagshipPanel({
         <div className="p-3.5 rounded border border-[#4a3b1f] bg-[#17130c] flex items-center justify-between gap-3">
           <div>
             <div className="text-xs font-semibold text-[#eef5f2]">企業長期債券融資（+$6,000）</div>
-            <div className="text-[11px] text-[#c7b897] mt-0.5">
+            <div className="text-[11px] text-[#b4a178] mt-0.5">
               口碑 75 以上可發行一次，無分期壓力（每場票息 $95）
             </div>
           </div>
@@ -87,7 +87,7 @@ export function V4FlagshipPanel({
             type="button"
             disabled={v4.bondIssued || state.reputation < 75}
             onClick={onIssueBond}
-            className="px-3 py-1.5 rounded text-xs font-semibold bg-[#f59e0b] hover:bg-[#fbbf24] disabled:bg-[#1e1b14] disabled:text-[#665e4c] text-[#090d0c] whitespace-nowrap"
+            className="hud-btn-press px-3 py-1.5 rounded text-xs font-semibold bg-[#f59e0b] hover:bg-[#fbbf24] disabled:bg-[#1e1b14] disabled:text-[#5e746c] text-[#07110e] whitespace-nowrap"
           >
             {v4.bondIssued ? '已發行' : '發行募資'}
           </button>
@@ -98,7 +98,7 @@ export function V4FlagshipPanel({
             <div className="text-xs font-semibold text-[#eef5f2]">
               年度限量驚魂通行證（已發行 {v4.annualPassCount}/3 批）
             </div>
-            <div className="text-[11px] text-[#9cb4ab] mt-0.5">
+            <div className="text-[11px] text-[#8ba59b] mt-0.5">
               口碑 60 以上可預售年卡：立得 +$1,800 與常客會員 +15
             </div>
           </div>
@@ -106,7 +106,7 @@ export function V4FlagshipPanel({
             type="button"
             disabled={v4.annualPassCount >= 3 || state.reputation < 60}
             onClick={onLaunchAnnualPass}
-            className="px-3 py-1.5 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] disabled:bg-[#16211d] disabled:text-[#5c726a] text-[#07110e] whitespace-nowrap"
+            className="hud-btn-press px-3 py-1.5 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] disabled:bg-[#16211d] disabled:text-[#5e746c] text-[#07110e] whitespace-nowrap"
           >
             {v4.annualPassCount >= 3 ? '已售罄' : '發行年卡'}
           </button>
@@ -122,10 +122,10 @@ export function V4FlagshipPanel({
             role="tab"
             aria-selected={subTab === t.id}
             onClick={() => setSubTab(t.id)}
-            className={`px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`hud-btn-press px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
               subTab === t.id
                 ? 'bg-[#1f3a31] text-[#6ee7b7] border border-[#34d399]/60'
-                : 'bg-[#121c19] text-[#9eb4ab] hover:text-[#eef5f2] border border-transparent'
+                : 'bg-[#121c19] text-[#8ba59b] hover:text-[#eef5f2] border border-transparent'
             }`}
           >
             {t.label}
@@ -166,14 +166,14 @@ export function V4FlagshipPanel({
                     </span>
                   </div>
                   <div className="text-[11px] text-[#6ee7b7] mt-0.5">{f.effectSummary}</div>
-                  <p className="text-[10px] text-[#8fa79e] mt-1 leading-relaxed">{f.description}</p>
+                  <p className="text-[10px] text-[#8ba59b] mt-1 leading-relaxed">{f.description}</p>
                 </div>
                 <div className="flex justify-end pt-1">
                   <button
                     type="button"
                     disabled={maxed || !canAfford}
                     onClick={() => onUpgradeFacility(f.id)}
-                    className={`px-3 py-1 rounded text-[11px] font-semibold transition-colors ${
+                    className={`hud-btn-press px-3 py-1 rounded text-[11px] font-semibold transition-colors ${
                       maxed
                         ? 'bg-[#162b23] text-[#34d399]'
                         : canAfford
@@ -207,7 +207,7 @@ export function V4FlagshipPanel({
                     {unlocked ? '已加冕' : `+$${b.rewardCash.toLocaleString()}`}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#9cb4ab] leading-relaxed">{b.description}</p>
+                <p className="text-[11px] text-[#8ba59b] leading-relaxed">{b.description}</p>
               </div>
             );
           })}

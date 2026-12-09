@@ -31,33 +31,33 @@ export function HotkeyHelpModal({ open, onClose }: HotkeyHelpModalProps) {
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center p-4 pointer-events-auto backdrop-blur-sm"
-      style={{ backgroundColor: 'rgba(5, 9, 8, 0.76)' }}
+      style={{ backgroundColor: 'rgba(5, 9, 8, 0.78)' }}
       role="dialog"
       aria-modal="true"
       aria-label="操作快捷鍵速查表"
     >
-      <div ref={panelRef} tabIndex={-1} className="hud-glass hud-modal-in w-full max-w-md rounded-xl border border-[#2e483f] overflow-hidden outline-none">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#1f302a]">
-          <h2 className="text-sm font-semibold text-[#eef5f2]">操作快捷鍵速查表</h2>
+      <div ref={panelRef} tabIndex={-1} className="hud-glass hud-modal-in w-full max-w-md rounded-xl border border-[#2c423b] overflow-hidden outline-none">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#22342e]">
+          <h2 className="text-base font-semibold text-[#eef5f2]">操作快捷鍵速查表</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="關閉快捷鍵說明"
-            className="w-8 h-8 flex items-center justify-center rounded bg-[#14201c] hover:bg-[#1e2f2a] text-[#b4c8c0]"
+            className="hud-btn-press w-8 h-8 flex items-center justify-center rounded-md border border-[#2c423b] bg-[#121c19] hover:bg-[#1a2924] text-[#b4c8c0] transition-colors"
           >
             <IconClose className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-5 space-y-2.5">
+        <div className="p-5 space-y-2.5 max-h-[70vh] overflow-y-auto console-scroll">
           {HOTKEY_ROWS.map((row) => (
             <div
               key={row.keys}
-              className="flex items-center justify-between gap-3 py-1.5 border-b border-[#182621] last:border-b-0"
+              className="flex items-center justify-between gap-3 py-1.5 border-b border-[#22342e] last:border-b-0"
             >
-              <kbd className="px-2 py-0.5 rounded bg-[#162620] border border-[#2b453c] text-[11px] font-mono-nums font-semibold text-[#6ee7b7] whitespace-nowrap">
+              <kbd className="px-2 py-0.5 rounded bg-[#162620] border border-[#2b453c] text-[11px] font-mono-nums tabular-nums font-semibold text-[#6ee7b7] whitespace-nowrap">
                 {row.keys}
               </kbd>
-              <span className="text-xs text-[#b5c9c0] text-right">{row.desc}</span>
+              <span className="text-xs text-[#c6ded5] text-right leading-relaxed">{row.desc}</span>
             </div>
           ))}
         </div>

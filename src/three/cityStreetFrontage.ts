@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { WeatherId } from '../game/types';
 import { disposeSceneRoot } from './disposeUtils';
+import {
+  concreteFloorTex,
+  plankWallTex,
+  hash2d,
+  stripedCanvasTex,
+  fogSpriteTex,
+  addFogPlume,
+} from './venueKit';
 
 interface StreetCar {
   group: THREE.Group;
@@ -44,6 +52,8 @@ export class CityStreetFrontage {
   private taxiStandGroup: THREE.Group;
   private ledTickerMesh: THREE.Mesh;
   private heaterRackGroup: THREE.Group;
+  public readonly fogPlumes: THREE.Mesh[] = [];
+  private fogTime = 0;
   private scene: THREE.Scene;
 
   constructor(scene: THREE.Scene) {
@@ -52,7 +62,8 @@ export class CityStreetFrontage {
 
     // 1. Narrow City Sidewalk (Z: 25.1 .. 28.0) & Wet Asphalt Street (Z: 28.0 .. 34.0)
     this.sidewalkMat = new THREE.MeshStandardMaterial({
-      color: 0x262c2d,
+      map: concreteFloorTex('#262c2d', 6, 1),
+      color: 0xffffff,
       roughness: 0.85,
       metalness: 0.08,
     });
@@ -69,7 +80,8 @@ export class CityStreetFrontage {
     this.group.add(curb);
 
     this.asphaltMat = new THREE.MeshStandardMaterial({
-      color: 0x131719,
+      map: concreteFloorTex('#131719', 6, 2),
+      color: 0xffffff,
       roughness: 0.82,
       metalness: 0.12,
     });
@@ -89,7 +101,8 @@ export class CityStreetFrontage {
 
     // 2. Narrow Storefront Awning & Upgradeable Neon Sign right over Hub South Doorway (X = -3.2, Z = 25.0)
     const awningMat = new THREE.MeshStandardMaterial({
-      color: 0x162a24,
+      map: stripedCanvasTex('#162a24', '#0e1d18', 3, 1),
+      color: 0xffffff,
       roughness: 0.72,
       metalness: 0.2,
     });
@@ -114,7 +127,8 @@ export class CityStreetFrontage {
 
     // 3. Adjacent City Buildings flanking the narrow doorway
     const flankWallMat = new THREE.MeshStandardMaterial({
-      color: 0x1b2023,
+      map: plankWallTex('#1b2023', 2, 1),
+      color: 0xffffff,
       roughness: 0.92,
       metalness: 0.05,
     });
@@ -124,6 +138,13 @@ export class CityStreetFrontage {
       emissiveIntensity: 0.35,
       roughness: 0.4,
     });
+    // 未亮燈的暗色窗面，與暖光窗交錯避免立面整片平光
+    const windowDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x1a2024,
+      emissive: 0x101418,
+      emissiveIntensity: 0.25,
+      roughness: 0.5,
+    });
 
     const buildNeighborFacade = (cx: number, w: number) => {
       const facade = new THREE.Mesh(new THREE.BoxGeometry(w, 6.2, 0.5), flankWallMat);
@@ -132,7 +153,8 @@ export class CityStreetFrontage {
       const cols = Math.max(2, Math.floor(w / 2.6));
       for (let i = 0; i < cols; i++) {
         const wx = cx - w / 2 + 1.3 + i * 2.5;
-        const win = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.2), windowLitMat);
+        const lit = hash2d(i, Math.round(cx * 10)) > 0.42;
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.2), lit ? windowLitMat : windowDarkMat);
         win.position.set(wx, 4.35, 25.52);
         this.group.add(win);
       }
@@ -190,6 +212,62 @@ export class CityStreetFrontage {
       this.group.add(beacon);
     }
 
+    // 4.6 道路與遠景天際線之間的暗色承接地面，避免高樓懸在虛空
+    const apronMat = new THREE.MeshStandardMaterial({
+      map: concreteFloorTex('#101416', 6, 1),
+      color: 0xffffff,
+      roughness: 0.95,
+      metalness: 0.05,
+    });
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(38, 3.6), apronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(-3.2, -0.095, 36.1);
+    this.group.add(apron);
+
+    // 4.7 路緣兩端的簡易垃圾桶（街具密度補強，不含人物）
+    const binMat = new THREE.MeshStandardMaterial({ color: 0x232a2c, roughness: 0.6, metalness: 0.55 });
+    const buildBin = (x: number, z: number) => {
+      const binGroup = new THREE.Group();
+      const binBody = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.62, 10), binMat);
+      binBody.position.y = 0.31;
+      binBody.castShadow = true;
+      binGroup.add(binBody);
+      const binLid = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 10), binMat);
+      binLid.position.y = 0.64;
+      binGroup.add(binLid);
+      const binRim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.014, 6, 12), binMat);
+      binRim.rotation.x = Math.PI / 2;
+      binRim.position.y = 0.58;
+      binGroup.add(binRim);
+      binGroup.position.set(x, 0, z);
+      this.group.add(binGroup);
+    };
+    buildBin(-15.4, 27.35);
+    buildBin(9.6, 27.35);
+
+    // 4.8 街面低層薄霧（僅外街 Z 26..32 範圍），雨夜加重、晴天淡化
+    const fogTex = fogSpriteTex();
+    const fogGeo = new THREE.PlaneGeometry(2.4, 2.4);
+    const fogSpots: [number, number][] = [
+      [-10.5, 27.2],
+      [-3.0, 30.6],
+      [4.5, 27.6],
+      [8.0, 31.8],
+    ];
+    fogSpots.forEach(([fx, fz], idx) => {
+      const fm = new THREE.MeshBasicMaterial({
+        map: fogTex,
+        color: 0x9fb6c2,
+        transparent: true,
+        opacity: 0.1,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const plume = addFogPlume(this.group, fogGeo, fm, fx, fz, idx * 1.7);
+      plume.userData.baseX = fx;
+      this.fogPlumes.push(plume);
+    });
+
     // 5. v2.2 Passing Night City Cars on the outside asphalt road (Z = 29.6 & Z = 32.4)
     const buildCar = (x: number, z: number, dir: 1 | -1, bodyHex: number, speed: number) => {
       const car = new THREE.Group();
@@ -216,6 +294,18 @@ export class CityStreetFrontage {
         const tl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.22), tailMat);
         tl.position.set(-1.32 * dir, 0.45, lz);
         car.add(tl);
+      }
+
+      // 四顆橡膠車輪，避免車體離地漂浮
+      const wheelGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.09, 10);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111416, roughness: 0.8, metalness: 0.1 });
+      for (const wx of [-0.85, 0.85]) {
+        for (const wz of [-0.42, 0.42]) {
+          const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+          wheel.rotation.z = Math.PI / 2;
+          wheel.position.set(wx, 0.15, wz);
+          car.add(wheel);
+        }
       }
       car.position.set(x, -0.08, z);
       this.group.add(car);
@@ -385,7 +475,7 @@ export class CityStreetFrontage {
     this.rainPositions[base + 5] = z;
   }
 
-  public update(weather: WeatherId, dt: number, signboardLevel = 0, queueCount = 0, shuttleOwned = false, photoSpotOwned = false, taxiOwned = false, ledTickerOwned = false, heaterRackOwned = false): void {
+  public update(weather: WeatherId, dt: number, signboardLevel = 0, queueCount = 0, shuttleOwned = false, photoSpotOwned = false, taxiOwned = false, ledTickerOwned = false, heaterRackOwned = false, elapsed: number = this.fogTime): void {
     const isRain = weather === 'rain' || weather === 'storm';
     const isStorm = weather === 'storm';
     const isBloodMoon = weather === 'blood_moon';
@@ -430,6 +520,19 @@ export class CityStreetFrontage {
       ped.group.position.x += ped.dir * ped.speed * dt;
       if (ped.dir === 1 && ped.group.position.x > 13) ped.group.position.x = -19;
       if (ped.dir === -1 && ped.group.position.x < -19) ped.group.position.x = 13;
+    }
+
+    // 街面薄霧：相位由 controller 統一 elapsed 驅動（頻率對齊 animator animateFog）；
+    // 未傳入 elapsed 時退回內部時鐘 this.fogTime 維持既有自驅動行為
+    this.fogTime += dt;
+    const fogTarget = isStorm ? 0.2 : isRain ? 0.15 : 0.08;
+    for (const plume of this.fogPlumes) {
+      const phase = (plume.userData.phase as number) ?? 0;
+      const baseX = (plume.userData.baseX as number) ?? plume.position.x;
+      plume.position.x = baseX + Math.sin(elapsed * 0.2 + phase) * 0.18;
+      const fm = plume.material as THREE.MeshBasicMaterial;
+      const wave = Math.sin(elapsed * 0.5 + phase) * 0.03;
+      fm.opacity = THREE.MathUtils.clamp(fogTarget + wave, 0.04, 0.24);
     }
 
     // Rain particles strictly outside

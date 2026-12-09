@@ -140,6 +140,14 @@ import {
 } from './game/v11Systems';
 import { optimizeMultiplexFlow, rescueLostGuests, setWingFocus, triggerEscortSprint, upgradeMultiplexVipPass, upgradeUsherEscort } from './game/multiplexSystem';
 import { buyV15Batch, buyV15CategoryAll, buyV15Item, type V15CategoryId } from './game/v15Systems';
+import {
+  assignBranchStaff,
+  placeAdTier,
+  purchaseVipCard,
+  removeBranchStaff,
+  toggleForumAd,
+  unlockBranch,
+} from './game/v16Systems';
 import { HospitalSceneController } from './three/HospitalScene';
 
 function checkAutoStartQuery(): boolean {
@@ -277,6 +285,9 @@ export default function App() {
     const controller = new HospitalSceneController(container, {
       getState: () => gameStateRef.current,
       getMode: () => modeRef.current,
+      onSoundTrigger: (kind) => {
+        soundRef.current?.playScareSting(kind);
+      },
       onTickSimulation: (dt: number) => {
         // Pause simulation ticks ONLY when player manually opened the detailed SettlementModal
         if (inspectedReportRef.current) return;
@@ -534,6 +545,7 @@ export default function App() {
           '6': 'subway',
           '7': 'cruise',
           '8': 'observatory',
+          '9': 'amusement',
         };
         const targetVenue = venueKeyMap[e.key];
         if (targetVenue && (gameStateRef.current.unlockedVenues ?? ['hospital']).includes(targetVenue)) {
@@ -1140,6 +1152,37 @@ export default function App() {
     if (res.ok) { commitState(res.nextState, true); soundRef.current?.playSettlementChime(); }
   }, [commitState]);
 
+  const handlePurchaseVip = useCallback(() => {
+    const memberId = `vip_${Math.random().toString(36).slice(2, 7)}`;
+    const res = purchaseVipCard(gameStateRef.current, memberId);
+    if (res.ok) { commitState(res.nextState, true); soundRef.current?.playSettlementChime(); }
+  }, [commitState]);
+
+  const handlePlaceAd = useCallback((tier: 0 | 1 | 2 | 3) => {
+    const res = placeAdTier(gameStateRef.current, tier);
+    if (res.ok) { commitState(res.nextState, true); soundRef.current?.playClick(); }
+  }, [commitState]);
+
+  const handleToggleForumAd = useCallback(() => {
+    const res = toggleForumAd(gameStateRef.current);
+    if (res.ok) { commitState(res.nextState, true); soundRef.current?.playClick(); }
+  }, [commitState]);
+
+  const handleUnlockBranch = useCallback((templateId: string) => {
+    const res = unlockBranch(gameStateRef.current, templateId);
+    if (res.ok) { commitState(res.nextState, true); soundRef.current?.playSettlementChime(); }
+  }, [commitState]);
+
+  const handleAssignBranchStaff = useCallback((branchId: string, staffId: string) => {
+    const res = assignBranchStaff(gameStateRef.current, branchId, staffId);
+    if (res.ok) { commitState(res.nextState, true); soundRef.current?.playClick(); }
+  }, [commitState]);
+
+  const handleRemoveBranchStaff = useCallback((branchId: string, staffId: string) => {
+    const res = removeBranchStaff(gameStateRef.current, branchId, staffId);
+    if (res.ok) { commitState(res.nextState, true); soundRef.current?.playClick(); }
+  }, [commitState]);
+
   const handleChangeVolume = useCallback((v: number) => {
     setMasterVolume(v);
     soundRef.current?.setVolume(v);
@@ -1505,6 +1548,12 @@ export default function App() {
             onOptimizeMultiplexFlow={handleOptimizeMultiplexFlow}
             onSetPropSlot={handleSetPropSlot}
             onForceStaffStrike={handleForceStaffStrike}
+            onPurchaseVip={handlePurchaseVip}
+            onPlaceAd={handlePlaceAd}
+            onToggleForumAd={handleToggleForumAd}
+            onUnlockBranch={handleUnlockBranch}
+            onAssignBranchStaff={handleAssignBranchStaff}
+            onRemoveBranchStaff={handleRemoveBranchStaff}
             onSaveSlot={handleSaveSlot}
             onLoadSlot={handleLoadSlot}
           />

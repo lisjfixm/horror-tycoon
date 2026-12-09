@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import type { InteractiveEventPrompt } from '../game/types';
+import { IconAlert } from './Icons';
 
 interface EventDecisionModalProps {
   prompt: InteractiveEventPrompt | null;
@@ -45,26 +46,14 @@ export function EventDecisionModal({ prompt, onChoose }: EventDecisionModalProps
       aria-label={prompt.title}
     >
       <div
-        className="hud-glass hud-modal-in w-full max-w-xl rounded-xl border border-[#b47c24]/70 overflow-hidden"
+        className="hud-glass hud-modal-in w-full max-w-xl rounded-xl border border-[rgba(245,158,11,0.4)] overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-[#22342e] flex items-center gap-3">
           <span
-            className="w-8 h-8 rounded flex items-center justify-center bg-[#2a2110] border border-[#b47c24]/60 text-[#fbbf24] shrink-0"
+            className="w-8 h-8 rounded flex items-center justify-center bg-[#1a1811] border border-[rgba(245,158,11,0.4)] text-[#fbbf24] shrink-0"
             aria-hidden="true"
           >
-            <svg
-              className="w-4 h-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-              <line x1="12" y1="9" x2="12" y2="13" />
-              <line x1="12" y1="17" x2="12.01" y2="17" />
-            </svg>
+            <IconAlert className="w-4 h-4" />
           </span>
           <div>
             <div className="text-[11px] uppercase tracking-wider text-[#f59e0b] font-semibold">
@@ -75,22 +64,27 @@ export function EventDecisionModal({ prompt, onChoose }: EventDecisionModalProps
         </div>
 
         <div className="p-6 space-y-5">
-          <p className="text-xs leading-relaxed text-[#b7cbc2]">{prompt.description}</p>
+          <p className="text-xs leading-relaxed text-[#c6ded5]">{prompt.description}</p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               ref={optionARef}
               type="button"
               onClick={() => onChoose('a')}
-              className="text-left p-4 rounded border border-[#2a4a3f] bg-[#12221d] hover:bg-[#193029] hover:border-[#34d399]/70 transition-colors flex flex-col justify-between gap-2"
+              className="hud-btn-press text-left p-4 rounded-md border border-[rgba(52,211,153,0.35)] bg-[#13241f] hover:bg-[#193029] hover:border-[#34d399]/70 transition-colors flex flex-col justify-between gap-2"
             >
-              <div>
-                <div className="text-[10px] font-mono-nums text-[#34d399] font-semibold">方案 A</div>
-                <div className="text-sm font-semibold text-[#eef5f2] mt-0.5">
-                  {prompt.optionA.label}
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono-nums tabular-nums text-[#34d399] font-semibold">方案 A</div>
+                  <div className="text-sm font-semibold text-[#eef5f2] mt-0.5">
+                    {prompt.optionA.label}
+                  </div>
                 </div>
+                <kbd className="shrink-0 px-1.5 py-0.5 rounded border border-[rgba(52,211,153,0.45)] bg-[#101816] font-mono-nums text-[10px] font-semibold text-[#6ee7b7]">
+                  A
+                </kbd>
               </div>
-              <div className="text-[11px] text-[#9ac2b2] leading-relaxed">
+              <div className="text-[11px] text-[#8ba59b] leading-relaxed">
                 {prompt.optionA.summary}
               </div>
             </button>
@@ -99,15 +93,20 @@ export function EventDecisionModal({ prompt, onChoose }: EventDecisionModalProps
               ref={optionBRef}
               type="button"
               onClick={() => onChoose('b')}
-              className="text-left p-4 rounded border border-[#3a3423] bg-[#1a1811] hover:bg-[#262216] hover:border-[#f59e0b]/70 transition-colors flex flex-col justify-between gap-2"
+              className="hud-btn-press text-left p-4 rounded-md border border-[rgba(245,158,11,0.3)] bg-[#1a1811] hover:bg-[#262216] hover:border-[#f59e0b]/70 transition-colors flex flex-col justify-between gap-2"
             >
-              <div>
-                <div className="text-[10px] font-mono-nums text-[#f59e0b] font-semibold">方案 B</div>
-                <div className="text-sm font-semibold text-[#eef5f2] mt-0.5">
-                  {prompt.optionB.label}
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono-nums tabular-nums text-[#f59e0b] font-semibold">方案 B</div>
+                  <div className="text-sm font-semibold text-[#eef5f2] mt-0.5">
+                    {prompt.optionB.label}
+                  </div>
                 </div>
+                <kbd className="shrink-0 px-1.5 py-0.5 rounded border border-[rgba(245,158,11,0.45)] bg-[#101816] font-mono-nums text-[10px] font-semibold text-[#fbbf24]">
+                  B
+                </kbd>
               </div>
-              <div className="text-[11px] text-[#cbbd9c] leading-relaxed">
+              <div className="text-[11px] text-[#d6c9aa] leading-relaxed">
                 {prompt.optionB.summary}
               </div>
             </button>

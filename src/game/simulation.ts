@@ -101,6 +101,18 @@ import {
   createInitialV15State,
   migrateV15State,
 } from './v15Systems';
+import {
+  applyV16SettlementEffects,
+  advanceStaffMember,
+  canScareMedium,
+  createInitialV16Fields,
+  MEDIUM_BOLDNESS,
+  normalizeV16Fields,
+  planSpecialGuests,
+  reporterSnatchChance,
+  studentPartyVerdict,
+  TIMID_COUPLE_BOLDNESS,
+} from './v16Systems';
 import { buyV8Batch } from './v8Systems';
 import { V9_GLOBAL_RIVALS, claimRivalBounty } from './v9Systems';
 import { enableRecommendedPolicies } from './v5Systems';
@@ -218,6 +230,7 @@ const VENUE_THEME_IDS: readonly VenueThemeId[] = [
   'subway',
   'cruise',
   'observatory',
+  'amusement',
 ];
 const BANNER_TONE_IDS: readonly RandomEventNotice['tone'][] = ['positive', 'negative', 'discovery'];
 const WING_FOCUS_IDS: readonly GameState['wingFocus'][] = ['all', 'wing_a', 'wing_b', 'wing_c'];
@@ -355,7 +368,17 @@ const GUEST_ACTION_IDS: readonly GuestAction[] = [
   'evacuating',
   'exited',
 ];
-const GUEST_SEGMENT_IDS: readonly GuestSegmentId[] = ['standard', 'couple', 'hardcore', 'explorer', 'influencer'];
+const GUEST_SEGMENT_IDS: readonly GuestSegmentId[] = [
+  'standard',
+  'couple',
+  'hardcore',
+  'explorer',
+  'influencer',
+  'night_student',
+  'vip',
+  'reporter',
+  'medium',
+];
 const ROOM_IDS: readonly RoomId[] = [
   'hub',
   'entry_corridor',
@@ -388,7 +411,11 @@ function normalizeStaffMember(raw: unknown): StaffMember | null {
     salaryPerSession: Math.max(0, finiteNumber(obj.salaryPerSession, 0)),
     resting: Boolean(obj.resting),
     cooldown: Math.max(0, finiteNumber(obj.cooldown, 0)),
+    stress: clampFiniteNumber(obj.stress, 0, 0, 100),
+    fearFlash: Math.max(0, finiteNumber(obj.fearFlash, 0)),
+    noticeTurns: nonNegativeInt(obj.noticeTurns, 0),
   };
+  if (typeof obj.quit === 'boolean') member.quit = obj.quit;
   const aiState = obj.aiState;
   if (typeof aiState === 'string' && STAFF_AI_STATE_IDS.includes(aiState as NonNullable<StaffMember['aiState']>)) {
     member.aiState = aiState as NonNullable<StaffMember['aiState']>;
@@ -525,6 +552,13 @@ function normalizeGuest(raw: unknown): GuestState | null {
   if (typeof obj.justTeleported === 'boolean') guest.justTeleported = obj.justTeleported;
   if (typeof obj.carryingUmbrella === 'boolean') guest.carryingUmbrella = obj.carryingUmbrella;
   if (typeof obj.tookWrongTurn === 'boolean') guest.tookWrongTurn = obj.tookWrongTurn;
+  if (typeof obj.timid === 'boolean') guest.timid = obj.timid;
+  if (typeof obj.streamer === 'boolean') guest.streamer = obj.streamer;
+  if (typeof obj.partyId === 'string') guest.partyId = obj.partyId;
+  if (typeof obj.troublemakerId === 'string') guest.troublemakerId = obj.troublemakerId;
+  if (obj.reporterState === 'observing' || obj.reporterState === 'snapping' || obj.reporterState === 'leaving') {
+    guest.reporterState = obj.reporterState;
+  }
   return guest;
 }
 
@@ -757,6 +791,7 @@ export function computeVenueMetrics(
     subway: { atmo: 54, scare: 50, guide: 46 },
     cruise: { atmo: 58, scare: 54, guide: 50 },
     observatory: { atmo: 62, scare: 58, guide: 54 },
+    amusement: { atmo: 52, scare: 48, guide: 42 },
   };
   const base = baseByTheme[themeId] ?? baseByTheme.hospital;
   let atmosphere = base.atmo;
@@ -892,11 +927,33 @@ export function canPurchaseUpgrade(
   return { allowed: true };
 }
 
+/** 派生午夜時段是否成立（不新增存檔欄位，從既有 state 推導） */
+export function isMidnightActive(state: GameState): boolean {
+  const banner = state.activeEventBanner;
+  const bannerText = banner ? `${banner.title ?? ''} ${banner.description ?? ''}` : '';
+  return (
+    bannerText.includes('午夜') ||
+    bannerText.includes('03:33') ||
+    bannerText.includes('凌晨') ||
+    state.sessionElapsed >= 45
+  );
+}
+
+/** 派生靈媒驚嚇前置條件（不新增存檔欄位，從既有 state 推導） */
+function deriveMediumConditions(state: GameState): { midnightActive: boolean; mirrorMazeActive: boolean } {
+  const midnightActive = isMidnightActive(state);
+  const mirrorMazeActive =
+    state.activeVenue === 'amusement' ||
+    (Array.isArray(state.unlockedVenues) && state.unlockedVenues.includes('amusement'));
+  return { midnightActive, mirrorMazeActive };
+}
+
 export function createTourGroup(
   seedInput: number,
   metrics: VenueMetrics,
   sessionNumber: number,
   campaignId: MarketingCampaignId = 'none',
+  opts: { reporterRisk?: number; adsTier?: number; securityLevel?: number; hasVipMember?: boolean } = {},
 ): { guests: GuestState[]; groupType: string; nextSeed: number } {
   let seed = seedInput;
   const campaign = MARKETING_CAMPAIGNS.find((c) => c.id === campaignId) ?? MARKETING_CAMPAIGNS[0];
@@ -906,6 +963,14 @@ export function createTourGroup(
   const span = Math.max(1, metrics.maxGroupSize - metrics.minGroupSize + 1);
   const baseSize = metrics.minGroupSize + Math.floor(rSize.value * span);
   const groupSize = Math.min(8, baseSize + (campaign.extraGuests > 0 ? Math.min(2, campaign.extraGuests) : 0));
+
+  // 特殊客群抽樣標記（靈媒／記者／膽小情侶／VIP／學生團）
+  const { plans } = planSpecialGuests(groupSize, seedInput, sessionNumber, {
+    reporterRisk: opts.reporterRisk ?? 0,
+    adsTier: opts.adsTier ?? 0,
+    securityLevel: opts.securityLevel ?? 0,
+    hasVipMember: opts.hasVipMember ?? false,
+  });
 
   // Early stage: generic group; later sessions hint at emerging group types
   const groupTypes =
@@ -918,6 +983,9 @@ export function createTourGroup(
 
   const guests: GuestState[] = [];
   for (let i = 0; i < groupSize; i++) {
+    const plan = plans[i] ?? null;
+    const effectiveSegment = plan?.segment ?? campaign.preferredSegment;
+    const effDef = GUEST_SEGMENTS[effectiveSegment] ?? segmentDef;
     const r1 = nextRand(seed);
     seed = r1.nextSeed;
     const r2 = nextRand(seed);
@@ -929,16 +997,22 @@ export function createTourGroup(
     const shirtColor = GUEST_SHIRT_PALETTE[(sessionNumber + i) % GUEST_SHIRT_PALETTE.length];
     const pantsColor = GUEST_PANTS_PALETTE[(sessionNumber + i * 2) % GUEST_PANTS_PALETTE.length];
 
+    const boldBase = plan?.timid
+      ? TIMID_COUPLE_BOLDNESS
+      : effectiveSegment === 'medium'
+        ? MEDIUM_BOLDNESS
+        : effDef.boldnessRange[0] + r1.value * (effDef.boldnessRange[1] - effDef.boldnessRange[0]);
+
     guests.push({
       id: `g_${sessionNumber}_${i}`,
       name: GUEST_NAMES[nameIdx],
       shirtColor,
       pantsColor,
       hairColor: i % 2 === 0 ? 0x1c1917 : 0x3a2c22,
-      segment: campaign.preferredSegment,
-      boldness: segmentDef.boldnessRange[0] + r1.value * (segmentDef.boldnessRange[1] - segmentDef.boldnessRange[0]),
-      puzzleSkill: segmentDef.puzzleRange[0] + r2.value * (segmentDef.puzzleRange[1] - segmentDef.puzzleRange[0]),
-      curiosity: segmentDef.curiosityRange[0] + r3.value * (segmentDef.curiosityRange[1] - segmentDef.curiosityRange[0]),
+      segment: effectiveSegment,
+      boldness: boldBase,
+      puzzleSkill: effDef.puzzleRange[0] + r2.value * (effDef.puzzleRange[1] - effDef.puzzleRange[0]),
+      curiosity: effDef.curiosityRange[0] + r3.value * (effDef.curiosityRange[1] - effDef.curiosityRange[0]),
       x: -3.5 + (i % 2) * 0.6,
       z: 26.8 - Math.floor(i / 2) * 0.25,
       rotationY: Math.PI,
@@ -954,6 +1028,10 @@ export function createTourGroup(
       hasFlashlight: i === 0 || r3.value > 0.45,
       flashPulse: 0,
       currentRoom: 'hub',
+      timid: plan?.timid ?? undefined,
+      partyId: plan?.partyId,
+      troublemakerId: plan?.troublemakerId,
+      reporterState: plan?.reporterState,
       exited: false,
     });
   }
@@ -980,6 +1058,7 @@ export function createInitialGameState(seed = 20261129): GameState {
       subway: 420,
       cruise: 520,
       observatory: 650,
+      amusement: 480,
     },
     comboPassEnabled: false,
     sessionCount: 0,
@@ -1014,6 +1093,7 @@ export function createInitialGameState(seed = 20261129): GameState {
       subway: 100,
       cruise: 100,
       observatory: 100,
+      amusement: 100,
     },
     socialReviews: [],
     unlockedAchievements: [],
@@ -1055,6 +1135,7 @@ export function createInitialGameState(seed = 20261129): GameState {
     autoInvestAllEnabled: false,
     multiplexVipPassLevel: 0,
     vipPassConversions: 0,
+    ...createInitialV16Fields(),
     slotConfigs: {},
     activeIncidents: [],
     subwayCluesFound: 0,
@@ -1630,6 +1711,37 @@ export function settleSession(
     );
   }
 
+  // 1D 學生團判定：刺頭被壓制/嚇到則全團加分，否則帶頭起哄全團差評
+  let partySatisfactionMod = 0;
+  const partyIds = new Set(
+    state.guests.filter((g) => g.partyId).map((g) => g.partyId as string),
+  );
+  for (const pid of partyIds) {
+    const members = state.guests.filter((g) => g.partyId === pid);
+    const trouble = members.find((m) => m.troublemakerId);
+    const troublemakerScared = trouble
+      ? trouble.scareCount > 0 || trouble.action === 'fleeing' || trouble.action === 'scared'
+      : true;
+    const verdict = studentPartyVerdict(troublemakerScared);
+    partySatisfactionMod += verdict === 'satisfied' ? 3 : -5;
+  }
+  if (!wasForcedStop) {
+    satisfaction = Math.max(20, Math.min(100, satisfaction + partySatisfactionMod));
+  }
+
+  // 1B 記者偷拍得手判定：保安跟監與廣告引流降低得手機率
+  let reporterRng = nextRand(state.rngSeed);
+  let reportersCaught = 0;
+  for (const g of state.guests) {
+    if (g.segment !== 'reporter' || g.exited) continue;
+    const chance = reporterSnatchChance(state.securityLevel ?? 0, state.ads?.tier ?? 0);
+    if (reporterRng.value < chance) {
+      reportersCaught += 1;
+      g.reporterState = 'leaving';
+    }
+    reporterRng = nextRand(reporterRng.nextSeed);
+  }
+
   // Revenue calculation
   const grossTickets = groupSize * state.ticketPrice;
   const ticketRevenue = wasForcedStop ? 0 : grossTickets;
@@ -1784,19 +1896,27 @@ export function settleSession(
   let hasTech = false;
   let techRepairBoost = 0;
   const nextStaff = (state.staff ?? []).map((m) => {
+    let stamina = m.stamina;
+    let resting = m.resting;
     if (m.resting) {
-      return { ...m, stamina: Math.min(100, m.stamina + 35) };
-    }
-    if (m.assignedVenue === 'hospital') {
+      stamina = Math.min(100, m.stamina + 35);
+    } else if (m.assignedVenue === 'hospital') {
       staffSalaryCost += m.salaryPerSession;
       if (m.role === 'technician') {
         hasTech = true;
         if (m.skill >= 9) techRepairBoost += 8;
       }
-      const nextStamina = Math.max(0, m.stamina - 14);
-      return { ...m, stamina: nextStamina, resting: nextStamina < 15 ? true : false };
+      stamina = Math.max(0, m.stamina - 14);
+      resting = stamina < 15 ? true : false;
     }
-    return m;
+    const stressInput = m.resting
+      ? { resting: true, actorStress: 0, techStress: 0 }
+      : {
+          resting: false,
+          actorStress: m.role === 'actor' ? 10 : 0,
+          techStress: m.role === 'technician' ? 8 : 0,
+        };
+    return advanceStaffMember({ ...m, stamina, resting }, stressInput);
   });
 
   const campaignDef =
@@ -1828,7 +1948,7 @@ export function settleSession(
   const nextState: GameState = {
     ...draftState,
     cash: Math.max(0, draftState.cash + nightmareBonus - staffSalaryCost - marketingCost),
-    staff: nextStaff,
+    staff: nextStaff.filter((m) => !m.quit),
     venueDurability: {
       ...(state.venueDurability ?? { hospital: 100, morgue: 100, manor: 100, lab: 100, cinema: 100, subway: 100, cruise: 100, observatory: 100 }),
       hospital: nextHospDur,
@@ -1848,6 +1968,15 @@ export function settleSession(
     activeEventBanner: randomEvent ?? state.activeEventBanner,
     pendingSettlementModal: null,
   };
+
+  // 1B 記者偷拍得手：累計曝光風險並小幅扣聲譽（既有 ads.reporterRisk 欄位，不動存檔守門）
+  if (reportersCaught > 0) {
+    nextState.ads = {
+      ...nextState.ads,
+      reporterRisk: Math.max(0, Math.min(1, (nextState.ads?.reporterRisk ?? 0) + reportersCaught * 0.12)),
+    };
+    nextState.reputation = Math.max(0, nextState.reputation - reportersCaught * 2);
+  }
 
   // v1.4: VIP Mystery Inspector reward & next-session scheduling + Auto-Repair
   let v14State: GameState = {
@@ -2069,6 +2198,7 @@ export function settleSession(
   withV5 = applyV11SettlementEffects(withV5, report, wasForcedStop);
   withV5 = applyMultiplexSettlementEffects(withV5, report, wasForcedStop);
   withV5 = applyV15SettlementEffects(withV5, report, wasForcedStop);
+  withV5 = applyV16SettlementEffects(withV5, report, wasForcedStop);
   if (withV5.autoInvestAllEnabled && !wasForcedStop) {
     const b15 = buyV15Batch(withV5, 2);
     if (b15.ok) withV5 = b15.nextState;
@@ -2136,6 +2266,13 @@ const EXPANSION_REPORT_COPY: Record<
     favoriteFeature: '旋轉黃銅星象儀、星紫穹頂極光與全食日蝕黑幕',
     weakestFeature: '星象座標解謎區需加強地面光導提示',
     suggestion: '建議升級「螢光星座地面導引圖譜」大幅提升觀測塔翻台效率。',
+  },
+  amusement: {
+    venueName: '第九主題館 · 廢棄遊樂園',
+    bottleneckRoom: '鏡迷宮錯位廊道與尖叫鬼屋全黑動線',
+    favoriteFeature: '鏽蝕過山車、停擺旋轉木馬與紫紅霓虹園區氛圍',
+    weakestFeature: '鏡面錯位與全黑廊道容易造成團員卡關',
+    suggestion: '建議升級「園區地面導引燈串與手電筒光束補給」改善迷路體驗。',
   },
   manor: {
     venueName: '第二館 · 古宅深院',
@@ -2400,6 +2537,12 @@ function stepSimulationSingle(
         metrics,
         withExp.sessionCount + 1,
         withExp.activeCampaign ?? 'none',
+        {
+          reporterRisk: withExp.ads?.reporterRisk ?? 0,
+          adsTier: withExp.ads?.tier ?? 0,
+          securityLevel: withExp.securityLevel ?? 0,
+          hasVipMember: (withExp.vipMembers?.length ?? 0) > 0,
+        },
       );
       return {
         ...withExp,
@@ -2642,16 +2785,33 @@ function stepSimulationSingle(
             callbacks?.onScareTrigger?.('wheelchair');
           }
         }
+        const { midnightActive, mirrorMazeActive } = deriveMediumConditions(state);
         const scareThreshold = 0.45 + (metrics.scare / 140) * 0.45;
-        if (g.boldness < scareThreshold) {
+        const isMedium = g.segment === 'medium';
+        const mediumReady = !isMedium || canScareMedium(midnightActive, mirrorMazeActive);
+        if (!mediumReady) {
+          // 靈媒未滿足午夜事件＋鏡迷宮雙條件前，維持冷靜旁觀
+          g.action = 'investigating';
+          g.actionTimer = 1.2;
+        } else if (g.boldness < scareThreshold) {
           g.action = g.boldness < 0.42 ? 'fleeing' : 'scared';
           g.scareCount += 1;
           g.actionTimer = g.action === 'fleeing' ? 0.8 : 1.5;
+          if (g.timid && g.action === 'fleeing') {
+            // 膽小情侶受驚同步撤離
+            for (const partner of state.guests) {
+              if (partner.id !== g.id && partner.timid && !partner.exited) {
+                partner.action = 'fleeing';
+                partner.actionTimer = 0.8;
+              }
+            }
+          }
         } else if (g.curiosity > 0.55) {
           g.action = 'photographing';
           g.photoCount += 1;
           g.flashPulse = 1.0;
           g.actionTimer = 1.3;
+          if (g.segment === 'reporter') g.reporterState = 'snapping';
         } else {
           g.action = 'investigating';
           g.actionTimer = 1.2;
@@ -2906,6 +3066,12 @@ export function resumeOperations(state: GameState): GameState {
     metrics,
     state.sessionCount + 1,
     state.activeCampaign ?? 'none',
+    {
+      reporterRisk: state.ads?.reporterRisk ?? 0,
+      adsTier: state.ads?.tier ?? 0,
+      securityLevel: state.securityLevel ?? 0,
+      hasVipMember: (state.vipMembers?.length ?? 0) > 0,
+    },
   );
   return {
     ...state,
@@ -3087,6 +3253,10 @@ export function hireStaff(
     salaryPerSession: def.salaryPerSession,
     resting: false,
     cooldown: 0,
+    stress: 0,
+    fearFlash: 0,
+    noticeTurns: 0,
+    quit: false,
   };
   const draft: GameState = {
     ...state,
@@ -3607,6 +3777,7 @@ export function loadFromSlot(
         subway: clampFiniteNumber(st.venueTicketPrices?.subway, 420, 1, 9999),
         cruise: clampFiniteNumber(st.venueTicketPrices?.cruise, 520, 1, 9999),
         observatory: clampFiniteNumber(st.venueTicketPrices?.observatory, 650, 1, 9999),
+        amusement: clampFiniteNumber(st.venueTicketPrices?.amusement, 480, 1, 9999),
       },
       comboPassEnabled: Boolean(st.comboPassEnabled),
       unlockedVenues,
@@ -3625,6 +3796,7 @@ export function loadFromSlot(
         subway: clampFiniteNumber(st.venueDurability?.subway, 100, 0, 100),
         cruise: clampFiniteNumber(st.venueDurability?.cruise, 100, 0, 100),
         observatory: clampFiniteNumber(st.venueDurability?.observatory, 100, 0, 100),
+        amusement: clampFiniteNumber(st.venueDurability?.amusement, 100, 0, 100),
       },
       socialReviews: normalizeReviewList(st.socialReviews),
       unlockedAchievements: Array.isArray(st.unlockedAchievements) ? st.unlockedAchievements : [],
@@ -3671,6 +3843,7 @@ export function loadFromSlot(
       autoInvestAllEnabled: Boolean(st.autoInvestAllEnabled),
       multiplexVipPassLevel: Math.max(0, Math.min(3, Math.round(finiteNumber(st.multiplexVipPassLevel, 0)))) as 0 | 1 | 2 | 3,
       vipPassConversions: nonNegativeInt(st.vipPassConversions, 0),
+      ...normalizeV16Fields(st),
       slotConfigs: st.slotConfigs && typeof st.slotConfigs === 'object' ? { ...st.slotConfigs } : {},
       activeIncidents: normalizeIncidentList(st.activeIncidents),
       subwayCluesFound: clampFiniteNumber(st.subwayCluesFound, 0, 0, 3),
@@ -3919,6 +4092,7 @@ export function importSaveJson(
         subway: clampFiniteNumber(st.venueTicketPrices?.subway, 420, 1, 9999),
         cruise: clampFiniteNumber(st.venueTicketPrices?.cruise, 520, 1, 9999),
         observatory: clampFiniteNumber(st.venueTicketPrices?.observatory, 650, 1, 9999),
+        amusement: clampFiniteNumber(st.venueTicketPrices?.amusement, 480, 1, 9999),
       },
       venueDurability: {
         hospital: clampFiniteNumber(st.venueDurability?.hospital, 100, 0, 100),
@@ -3929,6 +4103,7 @@ export function importSaveJson(
         subway: clampFiniteNumber(st.venueDurability?.subway, 100, 0, 100),
         cruise: clampFiniteNumber(st.venueDurability?.cruise, 100, 0, 100),
         observatory: clampFiniteNumber(st.venueDurability?.observatory, 100, 0, 100),
+        amusement: clampFiniteNumber(st.venueDurability?.amusement, 100, 0, 100),
       },
       comboPassEnabled: Boolean(st.comboPassEnabled),
       staff: normalizeStaffList(st.staff),
@@ -3979,6 +4154,7 @@ export function importSaveJson(
       autoInvestAllEnabled: Boolean(st.autoInvestAllEnabled),
       multiplexVipPassLevel: Math.max(0, Math.min(3, Math.round(finiteNumber(st.multiplexVipPassLevel, 0)))) as 0 | 1 | 2 | 3,
       vipPassConversions: nonNegativeInt(st.vipPassConversions, 0),
+      ...normalizeV16Fields(st),
       slotConfigs: st.slotConfigs && typeof st.slotConfigs === 'object' ? { ...st.slotConfigs } : {},
       activeIncidents: normalizeIncidentList(st.activeIncidents),
       subwayCluesFound: clampFiniteNumber(st.subwayCluesFound, 0, 0, 3),

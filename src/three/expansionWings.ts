@@ -26,6 +26,7 @@ import {
   type TeleportPortalRig,
 } from './props';
 import type { HospitalTextureSet } from './textures';
+import { disposeObjectTree, sharedMaterialSet } from './disposeUtils';
 
 export interface ExpansionVenueContainer {
   root: THREE.Group;
@@ -207,6 +208,21 @@ export function buildAutopsyTable(mats: SharedMaterials): THREE.Group {
   lampLens.position.set(0, 2.13, -0.4);
   g.add(lampLens);
 
+  // 手術燈冰藍薄光軸：開頂圓錐、極低透明度，疊在聚焦點光下補層次，不參與動態合約
+  const lampBeam = new THREE.Mesh(
+    new THREE.ConeGeometry(0.55, 1.2, 14, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xa5f3fc,
+      transparent: true,
+      opacity: 0.06,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  lampBeam.position.set(0, 1.53, -0.4);
+  lampBeam.renderOrder = 3;
+  g.add(lampBeam);
+
   return g;
 }
 
@@ -383,12 +399,34 @@ export function buildOilCandleLantern(mats: SharedMaterials): {
   stand.position.set(0, 0.74, 0);
   g.add(stand);
 
-  const cage = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.32), mats.darkWood);
-  cage.position.set(0, 1.66, 0);
-  g.add(cage);
+  // 木骨架燈籠：四隅細柱＋上下框條，發光紙罩四面外露（避免實心木盒遮蔽燈光）
+  for (const [px, pz] of [
+    [-0.13, -0.13],
+    [0.13, -0.13],
+    [-0.13, 0.13],
+    [0.13, 0.13],
+  ]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.04), mats.darkWood);
+    post.position.set(px, 1.66, pz);
+    g.add(post);
+  }
+  for (const ry of [1.47, 1.85]) {
+    const railX = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.05), mats.darkWood);
+    railX.position.set(0, ry, -0.13);
+    g.add(railX);
+    const railX2 = railX.clone();
+    railX2.position.z = 0.13;
+    g.add(railX2);
+    const railZ = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.3), mats.darkWood);
+    railZ.position.set(-0.13, ry, 0);
+    g.add(railZ);
+    const railZ2 = railZ.clone();
+    railZ2.position.x = 0.13;
+    g.add(railZ2);
+  }
 
   const paperPane = new THREE.Mesh(
-    new THREE.BoxGeometry(0.26, 0.34, 0.34),
+    new THREE.BoxGeometry(0.24, 0.32, 0.24),
     new THREE.MeshStandardMaterial({
       color: 0xffd791,
       emissive: 0xf59e0b,
@@ -870,18 +908,19 @@ export function buildManorTeaTable(mats: SharedMaterials): THREE.Group {
 /** Octagonal weathered bluestone courtyard well with dark timber roof windlass & hanging bucket */
 export function buildManorStoneWell(mats: SharedMaterials): THREE.Group {
   const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.92, 0.14, 8), mats.darkSteel);
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4c5452, roughness: 0.9, metalness: 0.04 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.92, 0.14, 8), stoneMat);
   base.position.set(0, 0.07, 0);
   g.add(base);
 
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4c5452, roughness: 0.9, metalness: 0.04 });
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.76, 0.78, 8), stoneMat);
   rim.position.set(0, 0.52, 0);
   g.add(rim);
 
   const darkWater = new THREE.Mesh(
     new THREE.CircleGeometry(0.56, 8),
-    new THREE.MeshStandardMaterial({ color: 0x0b1416, roughness: 0.18, metalness: 0.4 }),
+    // 深井死水為介電質：低粗糙度保留濕潤高光，金屬度歸零避免金屬鏡面偏色
+    new THREE.MeshStandardMaterial({ color: 0x0b1416, roughness: 0.08, metalness: 0.0 }),
   );
   darkWater.rotation.x = -Math.PI / 2;
   darkWater.position.set(0, 0.915, 0);
@@ -1075,7 +1114,8 @@ function buildManorTreasureTrunk(mats: SharedMaterials): THREE.Group {
 /** Carved stone & bronze Manor courtyard incense brazier with glowing embers */
 function buildManorIncenseBrazier(mats: SharedMaterials): THREE.Group {
   const g = new THREE.Group();
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.46, 8), mats.darkSteel);
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4c5452, roughness: 0.9, metalness: 0.04 });
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.46, 8), stoneMat);
   plinth.position.set(0, 0.23, 0);
   g.add(plinth);
   const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.22, 0.36, 12), mats.rustMetal);
@@ -1084,6 +1124,23 @@ function buildManorIncenseBrazier(mats: SharedMaterials): THREE.Group {
   const ember = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 10), mats.warmEmissive);
   ember.position.set(0, 0.81, 0);
   g.add(ember);
+  return g;
+}
+
+/** 古宅木鼓凳：圓座束腰＋鐵飾環，置於廊道/廂房空間填補 */
+function buildManorDrumStool(mats: SharedMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.4, 10), mats.agedWood);
+  base.position.set(0, 0.2, 0);
+  g.add(base);
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.08, 10), mats.darkWood);
+  seat.position.set(0, 0.44, 0);
+  seat.castShadow = true;
+  g.add(seat);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.014, 6, 12), mats.rustMetal);
+  band.rotation.x = Math.PI / 2;
+  band.position.set(0, 0.3, 0);
+  g.add(band);
   return g;
 }
 
@@ -1498,8 +1555,8 @@ export function buildExpansionWings(
 
   const morgueFloorMat = new THREE.MeshStandardMaterial({
     map: textures.morgueFloorMap,
-    roughness: 0.42,
-    metalness: 0.24,
+    roughness: 0.34,
+    metalness: 0.32,
   });
   const morgueWallMat = new THREE.MeshStandardMaterial({
     map: textures.morgueWallMap,
@@ -1610,9 +1667,11 @@ export function buildExpansionWings(
   mH.addRawWall(10.6, 6.0, 0.2, 2.6, 2.6, morgueWallMat);
 
   // Wing Master Sign + Room Plaques (all rooms signed!)
+  const morgueSignMat = new THREE.MeshStandardMaterial({ map: textures.morgueWingSignMap, roughness: 0.5 });
+  localMaterials.push(morgueSignMat);
   const morgueSign = new THREE.Mesh(
     new THREE.PlaneGeometry(2.5, 0.9),
-    new THREE.MeshStandardMaterial({ map: textures.morgueWingSignMap, roughness: 0.5 }),
+    morgueSignMat,
   );
   mH.addDecor(morgueSign, 'north', 5.0, 2.2, -26.86);
 
@@ -1702,6 +1761,14 @@ export function buildExpansionWings(
   const spineRail1 = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 6.8, 8), mats.chromeMetal);
   spineRail1.rotation.z = Math.PI / 2;
   mH.addObj(spineRail1, -0.2, 0.96, -21.34);
+  // 補兩端落地立柱與中段橫撐，補齊護欄結構（原先僅單根懸空橫桿）
+  for (const postX of [-3.4, 3.0]) {
+    const spinePost = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.96, 8), mats.darkSteel);
+    mH.addObj(spinePost, postX, 0.48, -21.34);
+  }
+  const spineRailMid = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 6.8, 8), mats.darkSteel);
+  spineRailMid.rotation.z = Math.PI / 2;
+  mH.addObj(spineRailMid, -0.2, 0.46, -21.34);
 
   // SW Prep & Specimen Bay (previously bare room: bx -10..-5, bz -18.5..-13.0)
   const prepTable = mH.addObj(buildAutopsyTable(mats), -8.35, 0, -17.0);
@@ -1789,6 +1856,9 @@ export function buildExpansionWings(
   mH.addObj(morgueLightW, -2.5, 3.4, -21.0);
   const morgueLightE = new THREE.PointLight(0x67e8f9, 13, 26, 1.45);
   mH.addObj(morgueLightE, 10.5, 3.4, -20.5);
+  // 遺體清洗間局部冷色填充燈，補西南房距主燈較遠的層次
+  const prepFillLight = new THREE.PointLight(0x9be9f7, 4.0, 7.5, 1.5);
+  mH.addObj(prepFillLight, -7.6, 2.3, -16.5);
 
   for (const [idx, [px, pz]] of [
     [-5.5, -23.8],
@@ -2034,6 +2104,9 @@ export function buildExpansionWings(
   nH.addObj(buildManorTreasureTrunk(mats), -33.6, 0, 6.5);
   nH.addObj(buildManorTreasureTrunk(mats), -24.5, 0, 6.5);
   nH.addObj(buildManorIncenseBrazier(mats), -26.8, 0, 2.2);
+  // 廊道南段一對木鼓凳填補空地
+  nH.addObj(buildManorDrumStool(mats), -28.4, 0, 5.9);
+  nH.addObj(buildManorDrumStool(mats), -29.8, 0, 5.9);
 
   // Manor West Wing Scholar's Study
   nH.addObj(buildManorRunnerRug(3.4, 4.8, manorCrimsonMat, manorGoldTrimMat), -39.1, 0, 3.0);
@@ -2065,6 +2138,18 @@ export function buildExpansionWings(
   parlorTrunk2.rotation.y = 0.2;
   const winEast = nH.addDecor(buildManorLatticeWindow(mats, 2.4, 1.55), 'east', -17.16, 1.48, 3.2);
   winEast.rotation.y = -Math.PI / 2;
+
+  // 各廂房頂部橫樑骨架（呼應曲廊/祠堂木梁，開頂切口下補充縱深，不立柱避免擋動線）
+  for (const [bx, bz, span] of [
+    [-39.1, 3.0, 7.4],   // 西廂書齋
+    [-20.0, 3.0, 5.6],   // 東廂茶室
+    [-39.1, 11.2, 7.4],  // 管家帳房
+    [-18.6, 11.2, 5.6],  // 前院轎廳
+    [-39.1, -4.1, 7.4],  // 機關藏寶密室
+  ] as [number, number, number][]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(span, 0.16, 0.16), mats.darkWood);
+    nH.addObj(beam, bx, 2.58, bz);
+  }
 
   // Manor Grand Ancestral Shrine Hall (with dark timber ceremonial ceiling rafters & incense wisps)
   nH.addObj(buildManorRunnerRug(4.4, 5.2, manorCrimsonMat, manorGoldTrimMat), -29.1, 0, -3.6);
@@ -2128,7 +2213,12 @@ export function buildExpansionWings(
   nH.addObj(manorLightS, -30.0, 3.6, 8.8);
   const manorLightN = new THREE.PointLight(0xf59e0b, 15, 26, 1.4);
   nH.addObj(manorLightN, -31.0, 3.6, -2.4);
-  candleLights.push(manorLightS, manorLightN);
+  // 兩廂補暖金點光：西側書齋/帳房/密室、東側茶室/轎廳；併入燭光池，跟隨閃爍與驚嚇變色
+  const manorLightWingW = new THREE.PointLight(0xf0a84a, 9, 13, 1.45);
+  nH.addObj(manorLightWingW, -39.1, 2.9, 3.0);
+  const manorLightWingE = new THREE.PointLight(0xf0a84a, 9, 13, 1.45);
+  nH.addObj(manorLightWingE, -20.0, 2.9, 3.0);
+  candleLights.push(manorLightS, manorLightN, manorLightWingW, manorLightWingE);
 
   for (const [idx, [px, pz]] of [
     [-32.2, 11.8],
@@ -2139,6 +2229,9 @@ export function buildExpansionWings(
   ].entries()) {
     nH.addPlume(px, 0.15, pz, 0xe8d9be, 0.32, idx + 11);
   }
+  // 祠堂香爐上升薄煙
+  nH.addPlume(-31.2, 0.95, -5.6, 0xe8d9be, 0.26, 16);
+  nH.addPlume(-27.0, 0.95, -5.6, 0xe8d9be, 0.26, 17);
 
   // Manor instanced floor micro-clutter: yellowed talismans/scroll slips & withered courtyard leaves
   addInstancedFloorClutter(
@@ -2243,6 +2336,14 @@ export function buildExpansionWings(
   const labCorrRamp = buildFloorCableRamp(2.1, 0.72, mats, labHazardMat);
   labCorrRamp.position.set(-2.9, 0, 12.4);
   labRoot.root.add(labCorrRamp);
+  // 廊道吊頂線纜托盤與地面排水格柵（對應 morgue 廊道既有配置）
+  const labCorrTray = buildOverheadCableTray(3.6, mats);
+  labCorrTray.position.set(-2.9, 2.48, 12.0);
+  labCorrTray.rotation.y = Math.PI / 2;
+  labRoot.root.add(labCorrTray);
+  const labCorrDrain = buildFloorDrainGrate(mats, 0.78, 0.44);
+  labCorrDrain.position.set(-2.9, 0, 12.5);
+  labRoot.root.add(labCorrDrain);
 
   // Outer perimeter walls (South wall split for bent airlock doorway at X = -4.2..-1.6, center -2.9)
   lH.addWall(37.0, -7.0, 26.22, 0.22, 2.75, labWallMat, 'north');
@@ -2287,6 +2388,7 @@ export function buildExpansionWings(
 
   lH.addRoomPlaque('#0c1824', '#5ca4d6', '隔離牢間', 'ISOLATION CELL', '#93c5fd', 27.1, 2.15, -6.86, 0, 'north', 1.65);
   lH.addRoomPlaque('#0c1824', '#ef4444', '零號樣本密室', 'SPECIMEN ZERO', '#fca5a5', 46.6, 2.15, -6.86, 0, 'north', 1.75);
+  lH.addRoomPlaque('#0c1824', '#5ca4d6', '生物容槽廳', 'CONTAINMENT HALL', '#93c5fd', 32.6, 2.15, -6.86, 0, 'north', 1.7);
   lH.addRoomPlaque('#0c1824', '#5ca4d6', '中央監控中樞', 'COMMAND HUB', '#93c5fd', 36.7, 2.12, 1.74, 0, undefined, 1.75);
   lH.addRoomPlaque('#0c1824', '#5ca4d6', '生化離心實驗室', 'BIO-ANALYSIS', '#93c5fd', 27.1, 2.12, -0.46, 0, undefined, 1.7);
   lH.addRoomPlaque('#0c1824', '#5ca4d6', '洗消檢疫更衣間', 'DECON LOCKERS', '#93c5fd', 27.1, 2.12, 8.96, 0, undefined, 1.7);
@@ -2320,6 +2422,7 @@ export function buildExpansionWings(
   const entryTrolley = lH.addObj(buildPharmacyTrolley(mats), 36.4, 0, 10.0);
   entryTrolley.rotation.y = -Math.PI / 2;
   lH.addObj(buildFloorCableRamp(2.3, 0.72, mats, labHazardMat), 34.0, 0, 12.0);
+  lH.addObj(buildFloorDrainGrate(mats, 0.8, 0.42), 32.8, 0, 12.4);
 
   // Central Command Hub
   lH.addObj(buildLabControlConsole(mats), 34.2, 0, 5.2);
@@ -2348,6 +2451,8 @@ export function buildExpansionWings(
   cent1.rotation.y = -Math.PI / 2;
   const cent2 = lH.addObj(buildLabCentrifugeBench(mats), 28.0, 0, 1.4);
   cent2.rotation.y = -Math.PI / 2;
+  lH.addObj(buildFloorDrainGrate(mats, 0.82, 0.42), 28.0, 0, 5.4);
+  lH.addObj(buildFloorDrainGrate(mats, 0.82, 0.42), 28.0, 0, 1.4);
   lH.addObj(buildMedicineShelf(mats), 27.0, 0, 8.2);
   lH.addObj(buildPharmacistStool(mats), 26.8, 0, 4.6);
   lH.addObj(buildBiohazardDrumStack(mats, labHazardMat), 29.2, 0, 7.6);
@@ -2380,6 +2485,9 @@ export function buildExpansionWings(
   }
   lH.addObj(buildLabCentrifugeBench(mats), 36.7, 0, -2.6);
   lH.addObj(buildFloorCableRamp(1.6, 5.8, mats, labHazardMat), 36.7, 0, -2.8);
+  lH.addObj(buildFloorDrainGrate(mats, 0.85, 0.45), 36.7, 0, -2.6);
+  lH.addObj(buildFloorDrainGrate(mats, 0.85, 0.45), 33.4, 0, -2.4);
+  lH.addObj(buildFloorDrainGrate(mats, 0.85, 0.45), 40.0, 0, -2.4);
   lH.addObj(buildMedicalSupplyStack(mats, true), 31.2, 0, -6.1);
   const tankSupE = lH.addObj(buildMedicalSupplyStack(mats, true), 42.1, 0, -6.1);
   tankSupE.rotation.y = -Math.PI / 2;
@@ -2392,6 +2500,7 @@ export function buildExpansionWings(
   lH.addObj(buildFilingCabinet(mats, 1), 28.8, 0, -5.8);
   const isoCart = lH.addObj(buildBodyTransferCart(mats), 27.6, 0, -2.15);
   isoCart.rotation.y = Math.PI / 2;
+  lH.addObj(buildFloorDrainGrate(mats, 0.82, 0.42), 27.6, 0, -2.15);
   lH.addObj(buildMedicalSupplyStack(mats, true), 25.0, 0, -6.0);
   const isoDoor = lH.addDecor(buildAirlockDoor(mats, textures.hazardStripeMap), 'west', 24.24, 0, -3.6);
   isoDoor.rotation.y = Math.PI / 2;
@@ -2440,6 +2549,7 @@ export function buildExpansionWings(
   const zeroCryo = lH.addObj(buildCryoCanisterRack(mats), 48.8, 0, -5.4);
   zeroCryo.rotation.y = -Math.PI / 2;
   lH.addObj(buildFloorCableRamp(3.4, 0.72, mats, labHazardMat), 46.8, 0, -1.6);
+  lH.addObj(buildFloorDrainGrate(mats, 0.85, 0.45), 45.6, 0, -2.6);
 
   // Lab Exit Teleport Portal mounted on always-visible East interior wall of Exit Vestibule (World X = 6.0, Z = 7.2)
   const labExitPortal = buildTeleportPortal(mats, {
@@ -2563,6 +2673,7 @@ export function buildExpansionWings(
     { light: morgueLightW, baseIntensity: 14 },
     { light: morgueLightE, baseIntensity: 13 },
     { light: autopsyFocusLight, baseIntensity: 5.2 },
+    { light: prepFillLight, baseIntensity: 4.0 },
   ];
   const labLights: ExpansionWingsRig['labLights'] = [
     { light: labLightN, baseIntensity: 15, baseHex: 0x60a5fa },
@@ -2618,6 +2729,12 @@ export function buildExpansionWings(
       for (const g of localGeometries) g.dispose();
       for (const t of localTextures) t.dispose();
       for (const m of localMaterials) m.dispose();
+      // 補上三館 root 樹狀釋放：覆蓋 builder 內聯材質/幾何與 InstancedMesh  instanceMatrix/instanceColor，再自場景卸載
+      const shared = sharedMaterialSet(mats);
+      for (const venueRoot of [morgueRoot.root, manorRoot.root, labRoot.root]) {
+        disposeObjectTree(venueRoot, shared);
+        scene.remove(venueRoot);
+      }
     },
   };
 }

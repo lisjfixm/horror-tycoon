@@ -21,16 +21,16 @@ export function SettlementModal({
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center p-4 pointer-events-auto backdrop-blur-sm"
-      style={{ backgroundColor: 'rgba(5, 9, 8, 0.76)' }}
+      style={{ backgroundColor: 'rgba(5, 9, 8, 0.78)' }}
       role="dialog"
       aria-modal="true"
       aria-label={`第 ${report.sessionNumber} 場次結算報告`}
     >
-      <div ref={panelRef} tabIndex={-1} className="hud-glass hud-modal-in w-full max-w-xl rounded-xl border border-[#2e483f] overflow-hidden outline-none">
+      <div ref={panelRef} tabIndex={-1} className="hud-glass hud-modal-in w-full max-w-xl rounded-xl border border-[#2c423b] overflow-hidden outline-none">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#1f302a]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#22342e]">
           <div>
-            <div className="text-[11px] font-mono-nums text-[#7ea194] tracking-wider">
+            <div className="text-[11px] font-mono-nums tabular-nums text-[#7f988f] tracking-wider">
               {report.venueName ?? '第一館 · 廢棄醫院'} · 第 {report.sessionNumber} 場次
             </div>
             <h2 className="text-lg font-semibold text-[#eef5f2] mt-0.5">
@@ -41,42 +41,42 @@ export function SettlementModal({
             type="button"
             onClick={onDismiss}
             aria-label="關閉結算報告"
-            className="w-8 h-8 flex items-center justify-center rounded bg-[#14201c] hover:bg-[#1e2f2a] text-[#b4c8c0]"
+            className="hud-btn-press w-8 h-8 flex items-center justify-center rounded-md border border-[#2c423b] bg-[#121c19] hover:bg-[#1a2924] text-[#b4c8c0] transition-colors"
           >
             <IconClose className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 max-h-[72vh] overflow-y-auto console-scroll">
           {/* 3 Primary Metrics */}
           <div className="grid grid-cols-3 gap-3">
-            <div className="p-3 rounded border border-[#1f302a] bg-[#111917]">
-              <div className="text-[11px] text-[#839b92]">本團滿意度</div>
-              <div className="text-2xl font-bold font-mono-nums text-[#34d399] mt-0.5">
+            <div className="p-3 rounded border border-[#22342e] bg-[#101816]">
+              <div className="text-[11px] text-[#7f988f]">本團滿意度</div>
+              <div className="text-2xl font-bold font-mono-nums tabular-nums text-[#34d399] mt-0.5 whitespace-nowrap">
                 {report.satisfaction}
-                <span className="text-xs font-normal text-[#6f8980]">/100</span>
+                <span className="text-xs font-normal text-[#5e746c]">/100</span>
               </div>
             </div>
-            <div className="p-3 rounded border border-[#1f302a] bg-[#111917]">
-              <div className="text-[11px] text-[#839b92]">本場淨損益</div>
+            <div className="p-3 rounded border border-[#22342e] bg-[#101816]">
+              <div className="text-[11px] text-[#7f988f]">本場淨損益</div>
               <div
-                className={`text-2xl font-bold font-mono-nums mt-0.5 ${
+                className={`text-2xl font-bold font-mono-nums tabular-nums mt-0.5 whitespace-nowrap ${
                   report.netProfit >= 0 ? 'text-[#f59e0b]' : 'text-[#f87171]'
                 }`}
               >
                 {report.netProfit >= 0 ? `+$${report.netProfit}` : `-$${Math.abs(report.netProfit)}`}
               </div>
             </div>
-            <div className="p-3 rounded border border-[#1f302a] bg-[#111917]">
-              <div className="text-[11px] text-[#839b92]">口碑變動</div>
+            <div className="p-3 rounded border border-[#22342e] bg-[#101816]">
+              <div className="text-[11px] text-[#7f988f]">口碑變動</div>
               <div
-                className={`text-2xl font-bold font-mono-nums mt-0.5 ${
+                className={`text-2xl font-bold font-mono-nums tabular-nums mt-0.5 whitespace-nowrap ${
                   report.reputationDelta >= 0 ? 'text-[#34d399]' : 'text-[#f87171]'
                 }`}
               >
                 {report.reputationDelta >= 0 ? `+${report.reputationDelta}` : report.reputationDelta}
-                <span className="text-xs font-normal text-[#839b92] ml-1">
+                <span className="text-xs font-normal text-[#7f988f] ml-1">
                   ({report.reputationAfter})
                 </span>
               </div>
@@ -84,7 +84,7 @@ export function SettlementModal({
           </div>
 
           {/* Revenue Breakdown Line */}
-          <div className="text-xs font-mono-nums text-[#9eb4ab] flex flex-wrap gap-x-3 gap-y-1 border-b border-[#1c2b26] pb-3">
+          <div className="text-xs font-mono-nums tabular-nums text-[#8ba59b] flex flex-wrap gap-x-3 gap-y-1 border-b border-[#22342e] pb-3">
             <span>入場 {report.groupSize} 人</span>
             <span>·</span>
             <span>停留 {report.durationSeconds} 秒</span>
@@ -131,7 +131,7 @@ export function SettlementModal({
             {report.weatherAtRun && (
               <>
                 <span>·</span>
-                <span className="text-[#93c5fd]">
+                <span className="text-[#7dd3fc]">
                   {WEATHER_CATALOG.find((w) => w.id === report.weatherAtRun)?.label ?? report.weatherAtRun}
                 </span>
               </>
@@ -152,20 +152,20 @@ export function SettlementModal({
 
           {/* v2.4 4-Axis Diagnostics Mini-Strip */}
           {report.diagnostics && (
-            <div className="grid grid-cols-4 gap-2 text-[11px] font-mono-nums">
-              <div className="p-2 rounded bg-[#101816] border border-[#1d2d28] text-center">
+            <div className="grid grid-cols-4 gap-2 text-[11px] font-mono-nums tabular-nums">
+              <div className="p-2 rounded bg-[#101816] border border-[#22342e] text-center">
                 <div className="text-[#7f988f]">氛圍</div>
                 <div className="text-[#34d399] font-semibold mt-0.5">{report.diagnostics.atmosphereScore}</div>
               </div>
-              <div className="p-2 rounded bg-[#101816] border border-[#1d2d28] text-center">
+              <div className="p-2 rounded bg-[#101816] border border-[#22342e] text-center">
                 <div className="text-[#7f988f]">驚嚇</div>
                 <div className="text-[#f87171] font-semibold mt-0.5">{report.diagnostics.scareScore}</div>
               </div>
-              <div className="p-2 rounded bg-[#101816] border border-[#1d2d28] text-center">
+              <div className="p-2 rounded bg-[#101816] border border-[#22342e] text-center">
                 <div className="text-[#7f988f]">動線</div>
                 <div className="text-[#fbbf24] font-semibold mt-0.5">{report.diagnostics.flowScore}</div>
               </div>
-              <div className="p-2 rounded bg-[#101816] border border-[#1d2d28] text-center">
+              <div className="p-2 rounded bg-[#101816] border border-[#22342e] text-center">
                 <div className="text-[#7f988f]">性價比</div>
                 <div className="text-[#7dd3fc] font-semibold mt-0.5">{report.diagnostics.valueScore}</div>
               </div>
@@ -189,18 +189,22 @@ export function SettlementModal({
           </div>
 
           {/* Guest Individual Highlights */}
-          <div className="space-y-1.5 bg-[#101816] p-3.5 rounded border border-[#1d2d28]">
+          <div className="space-y-1.5 bg-[#101816] p-3.5 rounded border border-[#22342e]">
             <div className="text-[11px] font-semibold text-[#b4c8c0]">遊客個別反應摘錄</div>
-            {report.guestHighlights.map((line, i) => (
-              <p key={`${report.sessionNumber}-${i}-${line}`} className="text-xs text-[#9eb4ab] leading-relaxed">
-                {line}
-              </p>
-            ))}
+            {report.guestHighlights.length === 0 ? (
+              <p className="text-xs text-[#5e746c] leading-relaxed">本場無特別反應記錄</p>
+            ) : (
+              report.guestHighlights.map((line, i) => (
+                <p key={`${report.sessionNumber}-${i}-${line}`} className="text-xs text-[#8ba59b] leading-relaxed">
+                  {line}
+                </p>
+              ))
+            )}
           </div>
 
           {/* Random / Discovery Event Notice if occurred */}
           {report.randomEvent && (
-            <div className="p-3.5 rounded border border-[#5e4620] bg-[#1a160d] space-y-1">
+            <div className="p-3.5 rounded border border-[rgba(245,158,11,0.35)] bg-[#1a1811] space-y-1">
               <div className="text-xs font-semibold text-[#fbbf24]">{report.randomEvent.title}</div>
               <p className="text-xs text-[#d6c9aa] leading-relaxed">
                 {report.randomEvent.description}
@@ -212,7 +216,7 @@ export function SettlementModal({
           )}
 
           {/* System Upgrade Suggestion */}
-          <div className="p-3.5 rounded border border-[#24463b] bg-[#0f1d18] text-xs leading-relaxed text-[#c6ded5]">
+          <div className="p-3.5 rounded border border-[rgba(52,211,153,0.35)] bg-[#13241f] text-xs leading-relaxed text-[#c6ded5]">
             <span className="font-semibold text-[#6ee7b7]">系統升級建議：</span>
             {report.upgradeSuggestion}
           </div>
@@ -222,7 +226,7 @@ export function SettlementModal({
             <button
               type="button"
               onClick={onStopAndOpenUpgrades}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-xs font-medium bg-[#182722] hover:bg-[#22362f] text-[#e1ece7] border border-[#2d453d] transition-colors whitespace-nowrap"
+              className="hud-btn-press inline-flex items-center gap-1.5 px-5 py-2 rounded-md text-xs font-medium bg-[#121c19] hover:bg-[#1a2924] text-[#dce7e2] border border-[#2c423b] transition-colors whitespace-nowrap"
             >
               <IconWrench className="w-3.5 h-3.5" />
               <span>停工並前往升級樹</span>
@@ -230,7 +234,7 @@ export function SettlementModal({
             <button
               type="button"
               onClick={onDismiss}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e] transition-colors whitespace-nowrap"
+              className="hud-btn-press inline-flex items-center gap-1.5 px-5 py-2 rounded-md text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e] transition-colors whitespace-nowrap"
             >
               <IconCheck className="w-3.5 h-3.5" />
               <span>確認並繼續營運</span>

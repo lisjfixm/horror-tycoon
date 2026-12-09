@@ -48,6 +48,7 @@ import { V8ApexPanel } from './V8ApexPanel';
 import { V9PrestigePanel } from './V9PrestigePanel';
 import { V11StudioPanel } from './V11StudioPanel';
 import { V15GrandPanel } from './V15GrandPanel';
+import { V16ExpansionPanel } from './V16ExpansionPanel';
 import type { V15CategoryId } from '../game/v15Systems';
 import type { CustomScenarioDef } from '../game/v11Systems';
 import { MULTIPLEX_VIP_TIERS, MULTIPLEX_WINGS, USHER_ESCORT_TIERS, computeMultiplexDiagnostics, computeWingLiveStats, computeWingSynergies, getMultiplexVipTier, getUsherEscortTier } from '../game/multiplexSystem';
@@ -55,7 +56,9 @@ import type { V8CategoryId } from '../game/v8Systems';
 import type { DrawerTab } from './BottomDock';
 import {
   IconAlert,
+  IconChart,
   IconCheck,
+  IconClipboard,
   IconClose,
   IconLock,
   IconOverview,
@@ -156,6 +159,12 @@ interface ManagementDrawerProps {
   onOptimizeMultiplexFlow: () => void;
   onSetPropSlot: (slotId: string, mode: PropSlotMode) => void;
   onForceStaffStrike: (staffId: string) => void;
+  onPurchaseVip: () => void;
+  onPlaceAd: (tier: 0 | 1 | 2 | 3) => void;
+  onToggleForumAd: () => void;
+  onUnlockBranch: (templateId: string) => void;
+  onAssignBranchStaff: (branchId: string, staffId: string) => void;
+  onRemoveBranchStaff: (branchId: string, staffId: string) => void;
   onSaveSlot: (slotId: 2 | 3 | 4) => void;
   onLoadSlot: (slotId: 1 | 2 | 3 | 4) => void;
 }
@@ -259,6 +268,12 @@ export function ManagementDrawer({
   onOptimizeMultiplexFlow,
   onSetPropSlot,
   onForceStaffStrike,
+  onPurchaseVip,
+  onPlaceAd,
+  onToggleForumAd,
+  onUnlockBranch,
+  onAssignBranchStaff,
+  onRemoveBranchStaff,
   onSaveSlot,
   onLoadSlot,
 }: ManagementDrawerProps) {
@@ -344,19 +359,30 @@ export function ManagementDrawer({
         <div className="flex items-center justify-between px-6 py-3.5 border-b border-[#1f302a]">
           <div>
             <h2 className="text-lg font-semibold text-[#eef5f2]">{titleMap[activeTab]}</h2>
-            <p className="text-xs text-[#89a399] mt-0.5">
+            <p className="text-xs text-[#8ba59b] mt-0.5">
               現金資金 <span className="font-mono-nums text-[#f59e0b]">${Math.round(state.cash).toLocaleString()}</span>
-              <span className="mx-2 text-[#3c544b]">·</span>
+              <span className="mx-2 text-[#2c423b]">·</span>
               口碑 <span className="font-mono-nums text-[#34d399]">{Math.round(state.reputation)}/100</span>
-              <span className="mx-2 text-[#3c544b]">·</span>
-              自動平衡判定：<span className="text-[#dce7e2]">{metrics.balanceStatus}</span>
+              <span className="mx-2 text-[#2c423b]">·</span>
+              自動平衡判定：
+              <span
+                className={
+                  metrics.balanceStatus === '剛好'
+                    ? 'text-[#4ade80]'
+                    : metrics.balanceStatus === '太嚇'
+                      ? 'text-[#f87171]'
+                      : 'text-[#fbbf24]'
+                }
+              >
+                {metrics.balanceStatus}
+              </span>
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="關閉面板"
-            className="w-9 h-9 flex items-center justify-center rounded-md bg-[#14201c] hover:bg-[#1e2f2a] text-[#b4c8c0] border border-[#243831] transition-colors"
+            className="hud-btn-press w-9 h-9 flex items-center justify-center rounded-md bg-[#14201c] hover:bg-[#1e2f2a] text-[#b4c8c0] border border-[#2c423b] transition-colors"
           >
             <IconClose className="w-4 h-4" />
           </button>
@@ -403,10 +429,10 @@ export function ManagementDrawer({
           const tip = getSmartAdvisorTip(state);
           const barCls =
             tip.level === 'warn'
-              ? 'bg-[#241515] border-[#7f2d2d]/60 text-[#fca5a5]'
+              ? 'bg-[#2a1515] border-[#ef4444]/40 text-[#f87171]'
               : tip.level === 'info'
-                ? 'bg-[#1a1810] border-[#6e5524]/60 text-[#fde68a]'
-                : 'bg-[#0f1f19] border-[#244e40]/60 text-[#86efac]';
+                ? 'bg-[#121c24] border-[#253b4a] text-[#7dd3fc]'
+                : 'bg-[#0f1f19] border-[#244e40]/60 text-[#6ee7b7]';
           return (
             <div className={`px-6 py-2 text-xs border-b flex items-center gap-2 ${barCls}`}>
               <span className="font-semibold shrink-0">顧問建議：</span>
@@ -433,7 +459,7 @@ export function ManagementDrawer({
                         type="button"
                         disabled={!unlocked}
                         onClick={() => setUpgradeVenue(themeId)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium border transition-colors ${
+                        className={`hud-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium border transition-colors ${
                           active
                             ? 'bg-[#1c382f] text-[#eef5f2] border-[#34d399]/70'
                             : unlocked
@@ -474,7 +500,7 @@ export function ManagementDrawer({
                     <button
                       type="button"
                       onClick={() => onVenueGracefulStop(selectedVenue)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium bg-[#212e29] hover:bg-[#2b3c36] text-[#e1ece7] border border-[#324a42] whitespace-nowrap"
+                      className="hud-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium bg-[#212e29] hover:bg-[#2b3c36] text-[#e1ece7] border border-[#324a42] whitespace-nowrap"
                     >
                       <IconStop className="w-3.5 h-3.5" />
                       <span>預約空檔停工</span>
@@ -482,7 +508,7 @@ export function ManagementDrawer({
                     <button
                       type="button"
                       onClick={() => onVenueForcedStop(selectedVenue)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium bg-[#341c1c] hover:bg-[#472424] text-[#fca5a5] border border-[#7f2d2d]/70 whitespace-nowrap"
+                      className="hud-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium bg-[#341c1c] hover:bg-[#472424] text-[#fca5a5] border border-[#7f2d2d]/70 whitespace-nowrap"
                     >
                       <IconAlert className="w-3.5 h-3.5" />
                       <span>立即強制停工</span>
@@ -502,7 +528,7 @@ export function ManagementDrawer({
                   <button
                     type="button"
                     onClick={() => onVenueResume(selectedVenue)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e] whitespace-nowrap"
+                    className="hud-btn-press inline-flex items-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e] whitespace-nowrap"
                   >
                     <IconPlay className="w-3.5 h-3.5" />
                     <span>完工並恢復接客</span>
@@ -519,7 +545,7 @@ export function ManagementDrawer({
                     role="tab"
                     aria-selected={upgradeCat === cat.id}
                     onClick={() => setUpgradeCat(cat.id)}
-                    className={`px-3.5 py-2 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`hud-btn-press px-3.5 py-2 rounded text-xs font-medium transition-colors whitespace-nowrap ${
                       upgradeCat === cat.id
                         ? 'bg-[#1f3a31] text-[#6ee7b7] border border-[#34d399]/50'
                         : 'bg-[#121c19] text-[#9eb4ab] hover:text-[#eef5f2] border border-transparent'
@@ -555,7 +581,7 @@ export function ManagementDrawer({
                               type="button"
                               disabled={isHardwareLocked}
                               onClick={() => onSetPropSlot(sl.id, opt.m)}
-                              className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+                              className={`hud-btn-press px-2 py-0.5 rounded text-[10px] border transition-colors ${
                                 curMode === opt.m
                                   ? 'bg-[#214237] text-[#6ee7b7] border-[#34d399]/70 font-semibold'
                                   : 'bg-[#121c19] text-[#8ba49b] border-[#20302b] disabled:opacity-50'
@@ -631,7 +657,7 @@ export function ManagementDrawer({
                               type="button"
                               disabled={!check.allowed}
                               onClick={() => onBuyUpgrade(up.id)}
-                              className={`px-3.5 py-1.5 rounded text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                              className={`hud-btn-press px-3.5 py-1.5 rounded text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                                 check.allowed
                                   ? 'bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]'
                                   : 'bg-[#192420] text-[#5e746c] border border-[#24342f]'
@@ -646,9 +672,10 @@ export function ManagementDrawer({
                   );
                 })}
                 {visibleUpgrades.length === 0 && (
-                  <p className="text-xs text-[#6b8279] col-span-full">
-                    此分館目前沒有該分類的升級項目。
-                  </p>
+                  <div className="col-span-full flex flex-col items-center gap-2 py-8 text-center">
+                    <IconClipboard className="w-6 h-6 text-[#5e746c]" />
+                    <p className="text-xs text-[#8ba59b]">此分館目前沒有該分類的升級項目。</p>
+                  </div>
                 )}
               </div>
             </>
@@ -665,21 +692,21 @@ export function ManagementDrawer({
                     <button
                       type="button"
                       onClick={onRepairAllVenues}
-                      className="px-3 py-1 rounded text-xs font-medium bg-[#1a2f28] hover:bg-[#234036] text-[#6ee7b7] border border-[#2d5246] transition-colors"
+                      className="hud-btn-press px-3 py-1 rounded text-xs font-medium bg-[#1a2f28] hover:bg-[#234036] text-[#6ee7b7] border border-[#2d5246] transition-colors"
                     >
                       全館一鍵保養
                     </button>
                     <button
                       type="button"
                       onClick={() => onSetAllStaffDuty(false)}
-                      className="px-3 py-1 rounded text-xs font-medium bg-[#14201c] hover:bg-[#1e2f2a] text-[#dce7e2] border border-[#263b34] transition-colors"
+                      className="hud-btn-press px-3 py-1 rounded text-xs font-medium bg-[#14201c] hover:bg-[#1e2f2a] text-[#dce7e2] border border-[#263b34] transition-colors"
                     >
                       全員恢復上崗
                     </button>
                     <button
                       type="button"
                       onClick={onToggleAutoRepair}
-                    className={`px-3 py-1 rounded text-xs font-medium border transition-colors ${
+                    className={`hud-btn-press px-3 py-1 rounded text-xs font-medium border transition-colors ${
                       state.autoRepairEnabled
                         ? 'bg-[#1c382f] text-[#6ee7b7] border-[#34d399]/70'
                         : 'bg-[#131d1a] text-[#9eb5ac] border-[#243731]'
@@ -715,7 +742,7 @@ export function ManagementDrawer({
                           type="button"
                           disabled={dur >= 99}
                           onClick={() => onRepairVenue(themeId)}
-                          className={`w-full py-1 rounded text-[11px] font-medium transition-colors ${
+                          className={`hud-btn-press w-full py-1 rounded text-[11px] font-medium transition-colors ${
                             dur >= 99
                               ? 'bg-[#16211d] text-[#5e746c]'
                               : 'bg-[#1f3a31] hover:bg-[#284c40] text-[#6ee7b7]'
@@ -779,10 +806,41 @@ export function ManagementDrawer({
                           <div className="pt-2 border-t border-[#1c2e28] space-y-2">
                             <div className="flex items-center justify-between text-[11px]">
                               <span className="text-[#8ba49b]">
-                                狀態：{hired.resting ? '輪休恢復中' : '執勤中'}
+                                狀態：{hired.quit ? '已離職' : hired.resting ? '輪休恢復中' : '執勤中'}
                               </span>
                               <span className="font-mono-nums text-[#6ee7b7]">
                                 體力 {Math.round(hired.stamina)}%
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="flex items-center gap-1.5">
+                                壓力
+                                <span
+                                  className={`inline-block w-1.5 h-1.5 rounded-full ${
+                                    hired.quit
+                                      ? 'bg-[#5e746c]'
+                                      : (hired.noticeTurns ?? 0) > 0
+                                        ? 'bg-[#f87171]'
+                                        : (hired.stress ?? 0) >= 70
+                                          ? 'bg-[#fbbf24]'
+                                          : 'bg-[#34d399]'
+                                  }`}
+                                />
+                                <span className="font-mono-nums text-[#a6bcb3]">
+                                  {Math.round(hired.stress ?? 0)}%
+                                </span>
+                              </span>
+                              <span className="flex items-center gap-1.5">
+                                {(hired.noticeTurns ?? 0) > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#3b1414] text-[#f87171] font-semibold">
+                                    辭 · 緩衝 {hired.noticeTurns} 場
+                                  </span>
+                                )}
+                                {(hired.fearFlash ?? 0) > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#2a1f2e] text-[#d8b4fe]">
+                                    驚嚇餘暉
+                                  </span>
+                                )}
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -792,7 +850,7 @@ export function ManagementDrawer({
                                     key={v}
                                     type="button"
                                     onClick={() => onAssignStaff(hired.id, v)}
-                                    className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+                                    className={`hud-btn-press px-2 py-0.5 rounded text-[10px] border transition-colors ${
                                       hired.assignedVenue === v
                                         ? 'bg-[#214237] text-[#6ee7b7] border-[#34d399]/60'
                                         : 'bg-[#121c19] text-[#8da59c] border-[#22342e]'
@@ -808,7 +866,7 @@ export function ManagementDrawer({
                                     type="button"
                                     disabled={hired.stamina < 15}
                                     onClick={() => onForceStaffStrike(hired.id)}
-                                    className="px-2 py-1 rounded text-[11px] bg-[#2e1a14] hover:bg-[#3f231b] disabled:opacity-50 text-[#fdba74] border border-[#b45324]/70"
+                                    className="hud-btn-press px-2 py-1 rounded text-[11px] bg-[#2e1a14] hover:bg-[#3f231b] disabled:opacity-50 text-[#fdba74] border border-[#b45324]/70"
                                   >
                                     立即突襲
                                   </button>
@@ -817,7 +875,7 @@ export function ManagementDrawer({
                                   type="button"
                                   disabled={hired.skill >= 12 || state.cash < 260 + (hired.skill - 6) * 110}
                                   onClick={() => onTrainStaff(hired.id)}
-                                  className={`px-2 py-1 rounded text-[11px] border transition-colors ${
+                                  className={`hud-btn-press px-2 py-1 rounded text-[11px] border transition-colors ${
                                     hired.skill >= 12
                                       ? 'bg-[#131c19] text-[#5e746c] border-[#1f2e29]'
                                       : state.cash >= 260 + (hired.skill - 6) * 110
@@ -832,7 +890,7 @@ export function ManagementDrawer({
                                 <button
                                   type="button"
                                   onClick={() => onToggleStaffRest(hired.id)}
-                                  className="px-2.5 py-1 rounded text-[11px] bg-[#1a2924] hover:bg-[#243831] text-[#dce7e2] border border-[#2d453d]"
+                                  className="hud-btn-press px-2.5 py-1 rounded text-[11px] bg-[#1a2924] hover:bg-[#243831] text-[#dce7e2] border border-[#2d453d]"
                                 >
                                   {hired.resting ? '恢復上崗' : '安排輪休'}
                                 </button>
@@ -845,7 +903,7 @@ export function ManagementDrawer({
                               type="button"
                               disabled={!canAfford}
                               onClick={() => onHireStaff(def.id, state.activeVenue ?? 'hospital')}
-                              className={`px-3.5 py-1.5 rounded text-xs font-semibold transition-colors ${
+                              className={`hud-btn-press px-3.5 py-1.5 rounded text-xs font-semibold transition-colors ${
                                 canAfford
                                   ? 'bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]'
                                   : 'bg-[#192420] text-[#5e746c] border border-[#24342f]'
@@ -890,7 +948,7 @@ export function ManagementDrawer({
                             type="button"
                             disabled={!repOk || active}
                             onClick={() => onSelectCampaign(camp.id)}
-                            className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
+                            className={`hud-btn-press px-3 py-1 rounded text-xs font-semibold transition-colors ${
                               active
                                 ? 'bg-[#f59e0b] text-[#090d0c]'
                                 : repOk
@@ -929,6 +987,18 @@ export function ManagementDrawer({
               onSelectInsurance={onSelectInsurance}
               onLaunchFestival={onLaunchFestival}
               onOpenFranchise={onOpenFranchise}
+            />
+          )}
+
+          {activeTab === 'empire' && (
+            <V16ExpansionPanel
+              state={state}
+              onPurchaseVip={onPurchaseVip}
+              onPlaceAd={onPlaceAd}
+              onToggleForumAd={onToggleForumAd}
+              onUnlockBranch={onUnlockBranch}
+              onAssignBranchStaff={onAssignBranchStaff}
+              onRemoveBranchStaff={onRemoveBranchStaff}
             />
           )}
 
@@ -1016,7 +1086,7 @@ export function ManagementDrawer({
 
           {/* === TAB 2: OPERATIONS, PRICING, MILESTONES & EXPANSION === */}
           {activeTab === 'operations' && (
-            <div className="space-y-7">
+            <div className="space-y-6">
               {/* v13.0 Cinema-Style 3-Wing Hub & Upgradeable Staff Escort Guide */}
               {(() => {
                 const curTier = getUsherEscortTier(state.usherEscortLevel);
@@ -1039,7 +1109,7 @@ export function ManagementDrawer({
                         <button
                           type="button"
                           onClick={onOptimizeMultiplexFlow}
-                          className="px-3 py-1.5 rounded text-xs font-semibold bg-[#132b24] hover:bg-[#1c3e34] text-[#34d399] border border-[#34d399]/60 whitespace-nowrap"
+                          className="hud-btn-press px-3 py-1.5 rounded text-xs font-semibold bg-[#132b24] hover:bg-[#1c3e34] text-[#34d399] border border-[#34d399]/60 whitespace-nowrap"
                           title="一鍵救援迷航客、切換至瓶頸通道翼並啟動領路衝刺 (快捷鍵 V)"
                         >
                           智慧分流優化 (V · 效率 {diag.efficiencyPct}%)
@@ -1047,7 +1117,7 @@ export function ManagementDrawer({
                         <button
                           type="button"
                           onClick={onSupremeSweep}
-                          className="px-3 py-1.5 rounded text-xs font-semibold bg-[#1b3a30] hover:bg-[#244e41] text-[#6ee7b7] border border-[#34d399]/60 whitespace-nowrap"
+                          className="hud-btn-press px-3 py-1.5 rounded text-xs font-semibold bg-[#1b3a30] hover:bg-[#244e41] text-[#6ee7b7] border border-[#34d399]/60 whitespace-nowrap"
                           title="一鍵領取排行榜獎金、啟用正向政策、救援迷航並全館總體檢"
                         >
                           集團總管一鍵執行
@@ -1055,7 +1125,7 @@ export function ManagementDrawer({
                         <button
                           type="button"
                           onClick={onToggleAutoInvestAll}
-                          className={`px-3 py-1.5 rounded text-xs font-semibold border whitespace-nowrap ${
+                          className={`hud-btn-press px-3 py-1.5 rounded text-xs font-semibold border whitespace-nowrap ${
                             state.autoInvestAllEnabled
                               ? 'bg-[#2a2210] text-[#fcd34d] border-[#f59e0b]/70'
                               : 'bg-[#14201c] text-[#9cb4ab] border-[#263c34]'
@@ -1068,7 +1138,7 @@ export function ManagementDrawer({
                           type="button"
                           disabled={!canAfford}
                           onClick={onUpgradeUsherEscort}
-                          className={`px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+                          className={`hud-btn-press px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
                             canAfford
                               ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#0b0e0c]'
                               : 'bg-[#1c2522] text-[#647a71] cursor-not-allowed'
@@ -1098,7 +1168,7 @@ export function ManagementDrawer({
                           key={id}
                           type="button"
                           onClick={() => onSetWingFocus(id)}
-                          className={`px-2 py-0.5 rounded border transition-colors ${
+                          className={`hud-btn-press px-2 py-0.5 rounded border transition-colors ${
                             (state.wingFocus ?? 'all') === id
                               ? 'bg-[#223d34] text-[#eef5f2] border-[#34d399]'
                               : 'bg-[#111917] text-[#8da69c] border-[#20322b] hover:text-[#eef5f2]'
@@ -1143,7 +1213,7 @@ export function ManagementDrawer({
                           type="button"
                           disabled={!canAffordVip}
                           onClick={onUpgradeMultiplexVipPass}
-                          className={`px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+                          className={`hud-btn-press px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
                             canAffordVip
                               ? 'bg-[#34d399] hover:bg-[#6ee7b7] text-[#07120e]'
                               : 'bg-[#1c2522] text-[#647a71] cursor-not-allowed'
@@ -1221,7 +1291,15 @@ export function ManagementDrawer({
                   />
                   <div className="flex items-center justify-between text-xs text-[#8ea59c]">
                     <span>建議定價：${metrics.recommendedTicketPrice}</span>
-                    <span>
+                    <span
+                      className={
+                        state.ticketPrice > metrics.recommendedTicketPrice * 1.25
+                          ? 'text-[#f87171]'
+                          : state.ticketPrice < metrics.recommendedTicketPrice * 0.85
+                            ? 'text-[#4ade80]'
+                            : 'text-[#8ba59b]'
+                      }
+                    >
                       {state.ticketPrice > metrics.recommendedTicketPrice * 1.25
                         ? '偏貴（可能拉低滿意度）'
                         : state.ticketPrice < metrics.recommendedTicketPrice * 0.85
@@ -1256,7 +1334,7 @@ export function ManagementDrawer({
                         <button
                           type="button"
                           onClick={onToggleComboPass}
-                          className={`px-2.5 py-0.5 rounded text-[11px] font-semibold border ${
+                          className={`hud-btn-press px-2.5 py-0.5 rounded text-[11px] font-semibold border ${
                             state.comboPassEnabled
                               ? 'bg-[#214237] text-[#6ee7b7] border-[#34d399]/60'
                               : 'bg-[#141f1c] text-[#8da59c] border-[#243731]'
@@ -1357,7 +1435,7 @@ export function ManagementDrawer({
                           type="button"
                           onClick={onToggleNightmareMode}
                           title="開啟後門票收益 +35%，但設備耐久耗損加倍，考驗技師與中控節奏"
-                          className={`px-3 py-1 rounded text-xs font-semibold border transition-colors ${
+                          className={`hud-btn-press px-3 py-1 rounded text-xs font-semibold border transition-colors ${
                             state.nightmareMode
                               ? 'bg-[#381818] text-[#fca5a5] border-[#ef4444]/70'
                               : 'bg-[#14201c] text-[#9eb5ac] border-[#263b34] hover:text-[#eef5f2]'
@@ -1376,7 +1454,7 @@ export function ManagementDrawer({
                           <button
                             type="button"
                             onClick={onAbandonContract}
-                            className="text-[11px] text-[#fca5a5] hover:underline"
+                            className="hud-btn-press text-[11px] text-[#fca5a5] hover:underline"
                           >
                             放棄目前合約
                           </button>
@@ -1416,7 +1494,7 @@ export function ManagementDrawer({
                                   type="button"
                                   disabled={Boolean(activeCon)}
                                   onClick={() => onAcceptContract(con.id)}
-                                  className={`px-3 py-1 rounded text-[11px] font-semibold transition-colors ${
+                                  className={`hud-btn-press px-3 py-1 rounded text-[11px] font-semibold transition-colors ${
                                     isCurrent
                                       ? 'bg-[#f59e0b] text-[#090d0c]'
                                       : !activeCon
@@ -1522,14 +1600,14 @@ export function ManagementDrawer({
                     <button
                       type="button"
                       onClick={onStopAllVenues}
-                      className="px-2.5 py-1 rounded text-[11px] font-medium bg-[#182420] hover:bg-[#22332d] text-[#d5e3dd] border border-[#2b4039]"
+                      className="hud-btn-press px-2.5 py-1 rounded text-[11px] font-medium bg-[#182420] hover:bg-[#22332d] text-[#d5e3dd] border border-[#2b4039]"
                     >
                       全館空檔停工
                     </button>
                     <button
                       type="button"
                       onClick={onResumeAllVenues}
-                      className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#1f3a31] hover:bg-[#2a4e42] text-[#6ee7b7] border border-[#34d399]/50"
+                      className="hud-btn-press px-2.5 py-1 rounded text-[11px] font-semibold bg-[#1f3a31] hover:bg-[#2a4e42] text-[#6ee7b7] border border-[#34d399]/50"
                     >
                       全館恢復接客
                     </button>
@@ -1587,7 +1665,7 @@ export function ManagementDrawer({
                               <button
                                 type="button"
                                 onClick={() => onSwitchVenue(v.themeId)}
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium border transition-colors ${
+                                className={`hud-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium border transition-colors ${
                                   (state.activeVenue ?? 'hospital') === v.themeId
                                     ? 'bg-[#1f3a31] text-[#6ee7b7] border-[#34d399]/60'
                                     : 'bg-[#15221e] hover:bg-[#1e322c] text-[#cde2da] border-[#2a3f38]'
@@ -1616,7 +1694,7 @@ export function ManagementDrawer({
                                 disabled={!unlockCheck.allowed}
                                 onClick={() => onUnlockVenue(v.themeId)}
                                 title={unlockCheck.reason ?? '解封總大廳折疊門並啟用分館'}
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold transition-colors ${
+                                className={`hud-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold transition-colors ${
                                   unlockCheck.allowed
                                     ? 'bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e]'
                                     : 'bg-[#17211e] text-[#6d857c] border border-[#22322d] cursor-not-allowed'
@@ -1648,12 +1726,15 @@ export function ManagementDrawer({
               />
               <div className="space-y-4">
                 <h3 className="text-sm font-semibold text-[#eef5f2]">歷史場次結算單</h3>
-            <div className="space-y-4">
-              {state.reports.length === 0 ? (
-                <div className="p-8 text-center rounded border border-[#1f2f29] bg-[#101816] text-sm text-[#8fa79e]">
-                  目前尚無場次結算紀錄。請觀察當前遊客完成廢棄醫院行程後查看詳細結算單。
-                </div>
-              ) : (
+                <div className="space-y-4">
+                  {state.reports.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 p-8 text-center rounded border border-[#1f2f29] bg-[#101816]">
+                      <IconChart className="w-6 h-6 text-[#5e746c]" />
+                      <p className="text-sm text-[#8ba59b]">
+                        目前尚無場次結算紀錄。請觀察當前遊客完成廢棄醫院行程後查看詳細結算單。
+                      </p>
+                    </div>
+                  ) : (
                 state.reports.map((rep) => (
                   <div
                     key={rep.sessionNumber}
@@ -1701,8 +1782,8 @@ export function ManagementDrawer({
                     </div>
                   </div>
                 ))
-              )}
-            </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1725,7 +1806,7 @@ export function ManagementDrawer({
                       onExportSaveJson();
                       setSaveFeedback('已下載最新 JSON 存檔備份。');
                     }}
-                    className="px-3 py-1.5 rounded text-xs font-medium bg-[#1a2f28] hover:bg-[#234036] text-[#6ee7b7] border border-[#2d5246] transition-colors whitespace-nowrap"
+                    className="hud-btn-press px-3 py-1.5 rounded text-xs font-medium bg-[#1a2f28] hover:bg-[#234036] text-[#6ee7b7] border border-[#2d5246] transition-colors whitespace-nowrap"
                   >
                     匯出備份檔
                   </button>
@@ -1765,7 +1846,13 @@ export function ManagementDrawer({
               </p>
 
               {saveFeedback && (
-                <div className="p-3 rounded border border-[#255243] bg-[#0f211b] text-xs text-[#6ee7b7]">
+                <div
+                  className={`p-3 rounded border text-xs ${
+                    /失敗|錯誤|不符|損毀/.test(saveFeedback)
+                      ? 'border-[#ef4444]/40 bg-[#2a1515] text-[#f87171]'
+                      : 'border-[#255243] bg-[#0f211b] text-[#6ee7b7]'
+                  }`}
+                >
                   {saveFeedback}
                 </div>
               )}
@@ -1801,7 +1888,7 @@ export function ManagementDrawer({
                             setSaveFeedback(`已儲存至${slot.label}`);
                             clearFeedbackLater();
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e] transition-colors whitespace-nowrap"
+                          className="hud-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-[#34d399] hover:bg-[#4adeaa] text-[#07110e] transition-colors whitespace-nowrap"
                         >
                           <IconSave className="w-3.5 h-3.5" />
                           <span>儲存至此欄</span>
@@ -1815,7 +1902,7 @@ export function ManagementDrawer({
                           setSaveFeedback(`已讀取${slot.label}`);
                           clearFeedbackLater();
                         }}
-                        className={`px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                        className={`hud-btn-press px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
                           slot.savedAt
                             ? 'bg-[#1a2924] hover:bg-[#233730] text-[#e1ece7] border border-[#2e453d]'
                             : 'bg-[#141c1a] text-[#556a62] border border-[#1d2925]'

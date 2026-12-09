@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { IconClipboard } from './Icons';
 import type { GameState } from '../game/types';
 import {
   MAX_CUSTOM_SCENARIOS,
@@ -70,7 +71,7 @@ export function V11StudioPanel({
             <button
               type="button"
               onClick={() => onSelectScenario(null)}
-              className="px-2.5 py-1.5 rounded text-xs bg-[#182621] hover:bg-[#22362f] text-[#a8beb5]"
+              className="hud-btn-press px-2.5 py-1.5 rounded text-xs bg-[#182621] hover:bg-[#22362f] text-[#8ba59b]"
             >
               恢復原版劇本
             </button>
@@ -103,7 +104,7 @@ export function V11StudioPanel({
                   colorMood: preset.colorMood,
                 })
               }
-              className="text-left rounded-md border border-[#20332c] hover:border-[#34d399]/70 bg-[#101a17] p-2.5 transition-colors"
+              className="hud-btn-press text-left rounded-md border border-[#20332c] hover:border-[#34d399]/70 bg-[#101a17] p-2.5 transition-colors"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#eef5f2]">{preset.name}</span>
@@ -112,7 +113,7 @@ export function V11StudioPanel({
                   style={{ backgroundColor: SCENARIO_MOOD_META[preset.colorMood].css }}
                 />
               </div>
-              <div className="text-[10px] font-mono-nums text-[#8da69c] mt-1">
+              <div className="text-[10px] font-mono-nums text-[#8ba59b] mt-1">
                 驚嚇 Lv.{preset.scareLevel} · 解謎 Lv.{preset.puzzleLevel} · 煙霧 Lv.{preset.fogDensity}
               </div>
             </button>
@@ -153,10 +154,10 @@ export function V11StudioPanel({
                   key={m}
                   type="button"
                   onClick={() => setColorMood(m)}
-                  className={`flex-1 py-1.5 rounded text-[11px] border transition-colors ${
+                  className={`hud-btn-press flex-1 py-1.5 rounded text-[11px] border transition-colors ${
                     colorMood === m
                       ? 'bg-[#1d332c] text-[#eef5f2] border-[#34d399]'
-                      : 'bg-[#131e1b] text-[#8da69c] border-[#22342e]'
+                      : 'bg-[#131e1b] text-[#8ba59b] border-[#22342e]'
                   }`}
                 >
                   {SCENARIO_MOOD_META[m].label}
@@ -219,10 +220,10 @@ export function V11StudioPanel({
                   colorMood,
                 })
               }
-              className={`px-4 py-2 rounded text-xs font-semibold whitespace-nowrap ${
+              className={`hud-btn-press px-4 py-2 rounded text-xs font-semibold whitespace-nowrap ${
                 nameValid
-                  ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#0c0a06]'
-                  : 'bg-[#242019] text-[#6b614a] cursor-not-allowed'
+                  ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#07110e]'
+                  : 'bg-[#242019] text-[#5e746c] cursor-not-allowed'
               }`}
             >
               儲存並立即啟用
@@ -232,11 +233,16 @@ export function V11StudioPanel({
       </div>
 
       {/* Saved Custom Scenarios List */}
-      {scenarios.length > 0 && (
-        <div className="space-y-2">
-          <h4 className="text-xs font-semibold text-[#dce7e2]">
-            我的劇本庫（{scenarios.length} / {MAX_CUSTOM_SCENARIOS}）
-          </h4>
+      <div className="space-y-2">
+        <h4 className="text-xs font-semibold text-[#dce7e2]">
+          我的劇本庫（{scenarios.length} / {MAX_CUSTOM_SCENARIOS}）
+        </h4>
+        {scenarios.length === 0 ? (
+          <div className="flex items-center gap-2.5 p-3 rounded-md border border-[#1f302a] bg-[#0d1513] text-[#7f988f]">
+            <IconClipboard className="w-4 h-4 shrink-0" />
+            <span className="text-[11px] leading-relaxed">尚未儲存自訂劇本，可套用上方專業範本，或在下方設計全新劇本。</span>
+          </div>
+        ) : (
           <div className="space-y-1.5">
             {scenarios.map((sc) => {
               const isActive = activeScenario?.id === sc.id;
@@ -253,11 +259,11 @@ export function V11StudioPanel({
                   <div>
                     <div className="text-xs font-semibold text-[#eef5f2]">
                       {sc.name}{' '}
-                      <span className="text-[10px] font-normal text-[#8da69c]">
+                      <span className="text-[10px] font-normal text-[#8ba59b]">
                         · {SCENARIO_MOOD_META[sc.colorMood].label}
                       </span>
                     </div>
-                    <div className="text-[10px] font-mono-nums text-[#8da69c] mt-0.5">
+                    <div className="text-[10px] font-mono-nums text-[#8ba59b] mt-0.5">
                       收益 +{imp.revenueBonusPct}% · 滿意 +{imp.satisfactionBonus} · 驚嚇 {sc.scareLevel} / 解謎 {sc.puzzleLevel}
                     </div>
                   </div>
@@ -265,7 +271,7 @@ export function V11StudioPanel({
                     <button
                       type="button"
                       onClick={() => onSelectScenario(isActive ? null : sc.id)}
-                      className={`px-2.5 py-1 rounded text-[11px] font-semibold ${
+                      className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-semibold ${
                         isActive
                           ? 'bg-[#1a3a2f] text-[#6ee7b7]'
                           : 'bg-[#34d399] hover:bg-[#4ade80] text-[#07110e]'
@@ -276,7 +282,7 @@ export function V11StudioPanel({
                     <button
                       type="button"
                       onClick={() => onDeleteScenario(sc.id)}
-                      className="px-2 py-1 rounded text-[11px] bg-[#241616] hover:bg-[#381d1d] text-[#fca5a5]"
+                      className="hud-btn-press px-2 py-1 rounded text-[11px] bg-[#2a1515] hover:bg-[#3a1d1d] text-[#f87171]"
                     >
                       刪除
                     </button>
@@ -285,8 +291,8 @@ export function V11StudioPanel({
               );
             })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

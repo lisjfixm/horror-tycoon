@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { GameState } from '../game/types';
+import { IconLock } from './Icons';
 import {
   V15_CATEGORIES,
   V15_ITEMS,
@@ -39,6 +40,50 @@ export function V15GrandPanel({
     });
   }, [selectedCategory, statusFilter, searchQuery, ownedSet]);
 
+  /** 未購項目與可負擔判定（僅用於按鈕啟用/停用態，不改變業務規則） */
+  const unownedItems = useMemo(
+    () => V15_ITEMS.filter((item) => !ownedSet.has(item.id)),
+    [ownedSet],
+  );
+  const anyAffordable = useMemo(
+    () => unownedItems.some((item) => state.cash >= item.cost),
+    [unownedItems, state.cash],
+  );
+
+  const categoryRemaining = useMemo(() => {
+    if (selectedCategory === 'all') return [];
+    return V15_ITEMS.filter(
+      (item) => item.category === selectedCategory && !ownedSet.has(item.id),
+    );
+  }, [selectedCategory, ownedSet]);
+  const categoryCanAfford = useMemo(
+    () => categoryRemaining.some((item) => state.cash >= item.cost),
+    [categoryRemaining, state.cash],
+  );
+
+  /** 各分類總數 / 已購數，避免按鈕上寫死分母 */
+  const catCounts = useMemo(() => {
+    const map = new Map<V15CategoryId, { total: number; owned: number }>();
+    for (const cat of V15_CATEGORIES) map.set(cat.id, { total: 0, owned: 0 });
+    for (const item of V15_ITEMS) {
+      const entry = map.get(item.category);
+      if (!entry) continue;
+      entry.total += 1;
+      if (ownedSet.has(item.id)) entry.owned += 1;
+    }
+    return map;
+  }, [ownedSet]);
+
+  const emptyMessage = useMemo(() => {
+    const q = searchQuery.trim();
+    if (q) return `找不到符合「${q}」的擴展項目，請嘗試其他關鍵字。`;
+    if (statusFilter === 'owned') return '目前尚未安裝任何擴展項目。';
+    if (selectedCategory !== 'all' && categoryRemaining.length === 0) {
+      return '本分類項目已全部安裝完成。';
+    }
+    return '目前此篩選條件下尚無可列出的擴展項目，請切換篩選條件查看。';
+  }, [searchQuery, statusFilter, selectedCategory, categoryRemaining.length]);
+
   return (
     <div className="space-y-4">
       {/* Header & Aggregate KPIs */}
@@ -55,18 +100,28 @@ export function V15GrandPanel({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={!anyAffordable}
               onClick={() => onBuyBatch(20)}
-              className="hud-btn-press px-3 py-1.5 rounded-md text-xs font-semibold bg-[#f59e0b] hover:bg-[#fbbf24] text-[#0b100e]"
+              className={`hud-btn-press px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
+                anyAffordable
+                  ? 'bg-[#f59e0b] hover:bg-[#fbbf24] text-[#0b100e]'
+                  : 'bg-[#1a2522] text-[#5e746c] cursor-not-allowed'
+              }`}
             >
               一鍵掃貨 20 項
             </button>
             {selectedCategory !== 'all' && (
               <button
                 type="button"
+                disabled={categoryRemaining.length === 0 || !categoryCanAfford}
                 onClick={() => onBuyCategoryAll(selectedCategory)}
-                className="hud-btn-press px-3 py-1.5 rounded-md text-xs font-semibold bg-[#183129] hover:bg-[#22453a] text-[#6ee7b7] border border-[#34d399]/50"
+                className={`hud-btn-press px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap border ${
+                  categoryRemaining.length > 0 && categoryCanAfford
+                    ? 'bg-[#183129] hover:bg-[#22453a] text-[#6ee7b7] border-[#34d399]/50'
+                    : 'bg-[#14201c] text-[#5e746c] border-[#22342e] cursor-not-allowed'
+                }`}
               >
-                買滿本分類 (20 項)
+                買滿本分類（剩 {categoryRemaining.length} 項）
               </button>
             )}
           </div>
@@ -82,31 +137,31 @@ export function V15GrandPanel({
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
           <div className="rounded bg-[#121e1a] border border-[#1f322b] px-3 py-2">
             <div className="text-[10px] text-[#7f988f]">每場被動收益</div>
-            <div className="font-mono-nums font-semibold text-[#f59e0b]">
+            <div className="font-mono-nums tabular-nums font-semibold text-[#f59e0b]">
               +${totals.cashPerSession.toLocaleString()}
             </div>
           </div>
           <div className="rounded bg-[#121e1a] border border-[#1f322b] px-3 py-2">
             <div className="text-[10px] text-[#7f988f]">滿意度加成</div>
-            <div className="font-mono-nums font-semibold text-[#34d399]">
+            <div className="font-mono-nums tabular-nums font-semibold text-[#34d399]">
               +{totals.satisfactionBonus}
             </div>
           </div>
           <div className="rounded bg-[#121e1a] border border-[#1f322b] px-3 py-2">
             <div className="text-[10px] text-[#7f988f]">設備耗損減免</div>
-            <div className="font-mono-nums font-semibold text-[#7dd3fc]">
+            <div className="font-mono-nums tabular-nums font-semibold text-[#7dd3fc]">
               -{totals.wearReductionPct}%
             </div>
           </div>
           <div className="rounded bg-[#121e1a] border border-[#1f322b] px-3 py-2">
             <div className="text-[10px] text-[#7f988f]">跨館節電減載</div>
-            <div className="font-mono-nums font-semibold text-[#c4b5fd]">
+            <div className="font-mono-nums tabular-nums font-semibold text-[#c4b5fd]">
               -{totals.powerSavedKw} kW
             </div>
           </div>
           <div className="rounded bg-[#121e1a] border border-[#1f322b] px-3 py-2">
             <div className="text-[10px] text-[#7f988f]">三翼走廊提速</div>
-            <div className="font-mono-nums font-semibold text-[#6ee7b7]">
+            <div className="font-mono-nums tabular-nums font-semibold text-[#6ee7b7]">
               x{totals.corridorSpeedBoostMult.toFixed(2)}
             </div>
           </div>
@@ -121,7 +176,7 @@ export function V15GrandPanel({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="搜尋 200 項擴展名稱..."
-            className="w-full sm:w-64 px-3 py-1.5 rounded bg-[#121c19] border border-[#243830] text-xs text-[#eef5f2] placeholder-[#688077] focus:outline-none focus:border-[#34d399]"
+            className="w-full sm:w-64 px-3 py-1.5 rounded bg-[#121c19] border border-[#22342e] text-xs text-[#eef5f2] placeholder-[#5e746c] focus:outline-none focus:border-[#34d399]"
           />
           <div className="flex items-center gap-1">
             {([
@@ -133,10 +188,10 @@ export function V15GrandPanel({
                 key={key}
                 type="button"
                 onClick={() => setStatusFilter(key)}
-                className={`px-2.5 py-1 rounded text-[11px] transition-colors ${
+                className={`hud-btn-press px-2.5 py-1 rounded text-[11px] transition-colors ${
                   statusFilter === key
                     ? 'bg-[#34d399] text-[#07110e] font-semibold'
-                    : 'bg-[#14201c] text-[#8da69c] hover:text-[#eef5f2]'
+                    : 'bg-[#121c19] text-[#8ba59b] hover:text-[#eef5f2]'
                 }`}
               >
                 {label}
@@ -145,94 +200,108 @@ export function V15GrandPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setSelectedCategory('all')}
-            className={`px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
+            className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
               selectedCategory === 'all'
                 ? 'bg-[#223d34] text-[#eef5f2] border-[#34d399]'
-                : 'bg-[#121c19] text-[#8da69c] border-[#21332c] hover:text-[#eef5f2]'
+                : 'bg-[#121c19] text-[#8ba59b] border-[#22342e] hover:text-[#eef5f2] hover:border-[#34d399]/45'
             }`}
           >
             全部分類 ({V15_ITEMS.length})
           </button>
           {V15_CATEGORIES.map((cat) => {
-            const catOwned = V15_ITEMS.filter((i) => i.category === cat.id && ownedSet.has(i.id)).length;
+            const count = catCounts.get(cat.id) ?? { total: 0, owned: 0 };
             const active = selectedCategory === cat.id;
             return (
               <button
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
+                className={`hud-btn-press px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
                   active
                     ? 'bg-[#223d34] text-[#eef5f2] border-[#34d399]'
-                    : 'bg-[#121c19] text-[#8da69c] border-[#21332c] hover:text-[#eef5f2]'
+                    : 'bg-[#121c19] text-[#8ba59b] border-[#22342e] hover:text-[#eef5f2] hover:border-[#34d399]/45'
                 }`}
               >
-                {cat.shortLabel} ({catOwned}/20)
+                {cat.shortLabel}{' '}
+                <span className="font-mono-nums tabular-nums">
+                  ({count.owned}/{count.total})
+                </span>
               </button>
             );
           })}
         </div>
+
+        <div className="text-[11px] text-[#7f988f] font-mono-nums tabular-nums">
+          顯示 {filteredItems.length} / {V15_ITEMS.length} 項
+        </div>
       </div>
 
       {/* 200-Item Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-        {filteredItems.map((item) => {
-          const owned = ownedSet.has(item.id);
-          const affordable = state.cash >= item.cost;
-          const catMeta = V15_CATEGORIES.find((c) => c.id === item.category);
-          return (
-            <div
-              key={item.id}
-              className={`rounded-md border p-2.5 flex flex-col justify-between gap-2 ${
-                owned ? 'border-[#2b4d3f] bg-[#10201a]' : 'border-[#20312b] bg-[#0e1614]'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-xs font-semibold text-[#eef5f2] leading-snug">
-                  {item.name}
-                </span>
-                <span
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-[#15221e] text-[#9bb3aa] whitespace-nowrap shrink-0"
-                  style={{ borderLeft: `2px solid ${catMeta?.accentHex ?? '#34d399'}` }}
-                >
-                  {catMeta?.shortLabel}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#1a2924]">
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-nums text-[#a8c2b7]">
-                  <span className="text-[#f59e0b]">+${item.cashPerSession}</span>
-                  {item.powerSavedKw > 0 && <span className="text-[#c4b5fd]">-{item.powerSavedKw}kW</span>}
-                  {item.corridorBoostPct > 0 && <span className="text-[#6ee7b7]">+{item.corridorBoostPct}%速</span>}
+      {filteredItems.length === 0 ? (
+        <div className="flex items-center gap-2.5 p-4 rounded-md border border-[#1f302a] bg-[#0e1614] text-[#7f988f]">
+          <IconLock className="w-4 h-4 shrink-0" />
+          <span className="text-[11px] leading-relaxed">{emptyMessage}</span>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {filteredItems.map((item) => {
+            const owned = ownedSet.has(item.id);
+            const affordable = state.cash >= item.cost;
+            const catMeta = V15_CATEGORIES.find((c) => c.id === item.category);
+            return (
+              <div
+                key={item.id}
+                className={`rounded-md border p-3 flex flex-col justify-between gap-2 transition-colors ${
+                  owned ? 'border-[#2b4d3f] bg-[#10201a]' : 'border-[#20312b] bg-[#0e1614]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs font-semibold text-[#eef5f2] leading-snug break-words">
+                    {item.name}
+                  </span>
+                  <span
+                    className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-[#15221e] text-[#8ba59b] whitespace-nowrap"
+                    style={{ borderLeft: `2px solid ${catMeta?.accentHex ?? '#34d399'}` }}
+                  >
+                    {catMeta?.shortLabel}
+                  </span>
                 </div>
 
-                {owned ? (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#183329] text-[#6ee7b7]">
-                    已安裝
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!affordable}
-                    onClick={() => onBuyItem(item.id)}
-                    className={`px-2 py-0.5 rounded text-[11px] font-mono-nums font-semibold transition-colors ${
-                      affordable
-                        ? 'bg-[#34d399] hover:bg-[#4ade80] text-[#07110e]'
-                        : 'bg-[#1a2522] text-[#5e756c] cursor-not-allowed'
-                    }`}
-                  >
-                    ${item.cost.toLocaleString()}
-                  </button>
-                )}
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#1f322b]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-nums tabular-nums text-[#8ba59b]">
+                    <span className="text-[#f59e0b]">+${item.cashPerSession}</span>
+                    {item.powerSavedKw > 0 && <span className="text-[#c4b5fd]">-{item.powerSavedKw}kW</span>}
+                    {item.corridorBoostPct > 0 && <span className="text-[#6ee7b7]">+{item.corridorBoostPct}%速</span>}
+                  </div>
+
+                  {owned ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#183329] text-[#6ee7b7] whitespace-nowrap">
+                      已安裝
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!affordable}
+                      onClick={() => onBuyItem(item.id)}
+                      className={`hud-btn-press px-2 py-0.5 rounded text-[11px] font-mono-nums tabular-nums font-semibold whitespace-nowrap transition-colors ${
+                        affordable
+                          ? 'bg-[#34d399] hover:bg-[#4ade80] text-[#07110e]'
+                          : 'bg-[#1a2522] text-[#5e746c] cursor-not-allowed'
+                      }`}
+                    >
+                      ${item.cost.toLocaleString()}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

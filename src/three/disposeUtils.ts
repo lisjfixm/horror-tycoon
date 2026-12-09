@@ -42,6 +42,35 @@ export function disposeMaterialTextures(mat: THREE.Material): void {
   }
 }
 
+/**
+ * Dispose a material's textures once per sweep. Shared textures (e.g. the fog sprite
+ * texture reused by several fog materials) are recorded in `disposedTex` so the same
+ * GPU texture buffer is released only the first time it is seen.
+ */
+export function disposeMaterialTexturesOnce(
+  mat: THREE.Material,
+  disposedTex: Set<THREE.Texture>,
+): void {
+  const record = mat as unknown as Record<string, unknown>;
+  for (const key of TEXTURE_KEYS) {
+    const tex = record[key];
+    if (tex instanceof THREE.Texture && !disposedTex.has(tex)) {
+      disposedTex.add(tex);
+      tex.dispose();
+    }
+  }
+}
+
+/**
+ * Release an InstancedMesh's GPU instance buffers. The base geometry and material are
+ * released by the tree sweep; the per-instance matrix/color InstancedBufferAttributes are
+ * not owned by the geometry and are disposed here explicitly.
+ */
+export function disposeInstancedAttributes(mesh: THREE.InstancedMesh): void {
+  mesh.instanceMatrix?.dispose();
+  if (mesh.instanceColor) mesh.instanceColor.dispose();
+}
+
 interface Traversable {
   geometry?: THREE.BufferGeometry;
   material?: THREE.Material | THREE.Material[];
@@ -61,9 +90,14 @@ export function disposeObjectTree(
 ): void {
   const disposedGeo = new Set<THREE.BufferGeometry>();
   const disposedMat = new Set<THREE.Material>();
+  const disposedTex = new Set<THREE.Texture>();
 
   root.traverse((obj) => {
     const node = obj as unknown as Traversable;
+
+    if (obj instanceof THREE.InstancedMesh) {
+      disposeInstancedAttributes(obj);
+    }
 
     if (!(obj instanceof THREE.Sprite) && node.geometry && !disposedGeo.has(node.geometry)) {
       disposedGeo.add(node.geometry);
@@ -76,7 +110,7 @@ export function disposeObjectTree(
     for (const m of mats) {
       if (!m || disposedMat.has(m) || shared?.has(m)) continue;
       disposedMat.add(m);
-      disposeMaterialTextures(m);
+      disposeMaterialTexturesOnce(m, disposedTex);
       m.dispose();
     }
   });

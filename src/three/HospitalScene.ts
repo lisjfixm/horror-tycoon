@@ -83,7 +83,8 @@ import { computeStreetQueueCount } from '../game/simulation';
 import { INTERACTIVE_PROP_HOTSPOTS } from '../game/catalog';
 import { CityStreetFrontage } from './cityStreetFrontage';
 import { ExpansionAndStaffAnimator } from './expansionAnimator';
-import { disposeObjectTree, disposeMaterialTextures, sharedMaterialSet } from './disposeUtils';
+import { disposeObjectTree, disposeMaterialTexturesOnce, disposeInstancedAttributes, sharedMaterialSet } from './disposeUtils';
+import type { ScareStingKind } from '../game/audio';
 import {
   createHospitalTextures,
   drawEcgMonitorFrame,
@@ -119,6 +120,7 @@ export interface HospitalSceneCallbacks {
   onTickSimulation: (dt: number) => void;
   onProjectionsUpdate: (projections: GuestScreenProjection[]) => void;
   onClickPropHotspot?: (venueTheme: VenueThemeId, propId: string) => void;
+  onSoundTrigger?: (kind: ScareStingKind) => void;
 }
 
 export class HospitalSceneController {
@@ -327,6 +329,15 @@ export class HospitalSceneController {
     this.textures = createHospitalTextures(maxAniso);
     this.mats = createSharedMaterials(this.textures.contactShadowMap);
 
+    // 壓暗 RoomEnvironment 工作室高光：本控制器自有池內金屬/玻璃反射強度對齊其他翻新 wing，
+    // 避免不鏽鋼與鉻件在暗色醫院場景裡出現過亮中性反光；木/布/紙張等低金屬件維持預設。
+    this.mats.rustMetal.envMapIntensity = 0.45;
+    this.mats.chromeMetal.envMapIntensity = 0.55;
+    this.mats.darkSteel.envMapIntensity = 0.5;
+    this.mats.oxygenGreen.envMapIntensity = 0.5;
+    this.mats.amberGlass.envMapIntensity = 0.45;
+    this.mats.clearGlass.envMapIntensity = 0.4;
+
     this.scene.add(this.hospitalWorldGroup);
     this.setupLighting();
     this.buildArchitectureAndRooms();
@@ -458,6 +469,7 @@ export class HospitalSceneController {
     });
     const hubWallMat = new THREE.MeshStandardMaterial({
       color: 0x3b4340,
+      map: this.textures.wallMap,
       bumpMap: this.textures.wallBump,
       bumpScale: 0.035,
       roughness: 0.88,
@@ -1771,6 +1783,7 @@ export class HospitalSceneController {
       this.portalRigs.push(this.expansionWingsRig.venues[theme].exitPortal);
     }
     this.expansionAnimator = new ExpansionAndStaffAnimator(this.scene, this.expansionWingsRig);
+    this.expansionAnimator.onSoundTrigger = (kind) => this.callbacks.onSoundTrigger?.(kind);
     this.cityStreetFrontage = new CityStreetFrontage(this.scene);
     // #02 Clickable 3D Prop Trigger Rings
     this.hotspotGroup.name = 'v60_prop_hotspots';
@@ -2451,7 +2464,7 @@ export class HospitalSceneController {
         m.material.opacity = onCd ? 0.25 : 0.45 + Math.sin(this.elapsed * 4) * 0.15;
       }
     }
-    this.cityStreetFrontage?.update(state.weather ?? 'clear', dt, state.signboardLevel ?? 0, computeStreetQueueCount(state), Boolean(state.v3?.shuttleBusOwned), Boolean(state.v3?.streetPhotoSpotOwned), (state.v4?.levels?.v4_taxi_stand ?? 0) > 0, (state.v4?.levels?.v4_led_ticker ?? 0) > 0, Boolean(state.v5?.ownedUpgrades?.includes('v5_street_03') || state.v5?.ownedUpgrades?.includes('v5_street_08')));
+    this.cityStreetFrontage?.update(state.weather ?? 'clear', dt, state.signboardLevel ?? 0, computeStreetQueueCount(state), Boolean(state.v3?.shuttleBusOwned), Boolean(state.v3?.streetPhotoSpotOwned), (state.v4?.levels?.v4_taxi_stand ?? 0) > 0, (state.v4?.levels?.v4_led_ticker ?? 0) > 0, Boolean(state.v5?.ownedUpgrades?.includes('v5_street_03') || state.v5?.ownedUpgrades?.includes('v5_street_08')), this.elapsed);
 
     // 1. Toggle physical room unlocks, Hub Portal states (ONLY active door open!) & upgrade hardware groups
     this.linenBarricade.visible = !metrics.linenUnlocked;
@@ -3356,8 +3369,12 @@ export class HospitalSceneController {
     };
 
     const disposedGeo = new Set<THREE.BufferGeometry>();
+    const disposedTex = new Set<THREE.Texture>();
     this.scene.traverse((obj) => {
       if (isSkippedRoot(obj)) return;
+      if (obj instanceof THREE.InstancedMesh) {
+        disposeInstancedAttributes(obj);
+      }
       const node = obj as unknown as {
         geometry?: THREE.BufferGeometry;
         material?: THREE.Material | THREE.Material[];
@@ -3372,7 +3389,7 @@ export class HospitalSceneController {
       for (const m of mats) {
         if (!m || skipMats.has(m)) continue;
         skipMats.add(m);
-        disposeMaterialTextures(m);
+        disposeMaterialTexturesOnce(m, disposedTex);
         m.dispose();
       }
     });

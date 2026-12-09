@@ -17,7 +17,7 @@ export type VenueStatus =
 
 export type BalanceState = '剛好' | '太嚇' | '太卡';
 
-export type VenueThemeId = 'hospital' | 'manor' | 'lab' | 'morgue' | 'cinema' | 'subway' | 'cruise' | 'observatory';
+export type VenueThemeId = 'hospital' | 'manor' | 'lab' | 'morgue' | 'cinema' | 'subway' | 'cruise' | 'observatory' | 'amusement';
 
 export type RoomId =
   | 'hub'
@@ -156,7 +156,16 @@ export type GuestAction =
   | 'exited';
 
 /** v0.9: Guest demographic segments with distinct preferences */
-export type GuestSegmentId = 'standard' | 'couple' | 'hardcore' | 'explorer' | 'influencer';
+export type GuestSegmentId =
+  | 'standard'
+  | 'couple'
+  | 'hardcore'
+  | 'explorer'
+  | 'influencer'
+  | 'night_student'
+  | 'vip'
+  | 'reporter'
+  | 'medium';
 
 export interface GuestState {
   id: string;
@@ -188,6 +197,16 @@ export interface GuestState {
   carryingUmbrella?: boolean;
   /** v13.0: True if guest took a wrong turn at a multiplex corridor fork when unescorted */
   tookWrongTurn?: boolean;
+  /** v17.0: Timid couple flag (couple segment that panics and flees together) */
+  timid?: boolean;
+  /** v17.0: Streamer livestream flag carried on an influencer guest */
+  streamer?: boolean;
+  /** v17.0: Student party shared group id (1D student party) */
+  partyId?: string;
+  /** v17.0: Id of the single troublemaker inside this student party */
+  troublemakerId?: string;
+  /** v17.0: Reporter undercover state (1B reporter) */
+  reporterState?: 'observing' | 'snapping' | 'leaving';
   exited: boolean;
 }
 
@@ -247,6 +266,43 @@ export interface StaffMember {
   x?: number;
   z?: number;
   targetSpotId?: string;
+  /** v17.0: Psychological fear/stress 0..100 (independent of stamina) */
+  stress: number;
+  /** v17.0: Remaining seconds of post-scare fear flash (>0 shakes silhouette) */
+  fearFlash: number;
+  /** v17.0: Resignation buffer sessions left; 0 = has not handed in notice */
+  noticeTurns: number;
+  /** v17.0: Resigned; kept one extra session for settlement display before removal */
+  quit?: boolean;
+}
+
+/** v17.0: VIP membership card record (4B) */
+export interface VipMember {
+  id: string;
+  nightsActive: number;
+  unscaredNights: number;
+  renewals: number;
+  companions: number;
+}
+
+/** v17.0: Paid advertising campaign state (4C) */
+export interface AdCampaignState {
+  tier: 0 | 1 | 2 | 3; // 0 none, 1 small, 2 large, 3 trending
+  forumAd: boolean;
+  spentTotal: number;
+  reporterRisk: number;
+}
+
+/** v17.0: Managed out-of-town branch (4D) */
+export interface BranchState {
+  id: string;
+  name: string;
+  city: string;
+  theme: VenueThemeId;
+  unlocked: boolean;
+  staffIds: string[];
+  nightlyIncome: number;
+  nightsRun: number;
 }
 
 /** v0.8: Live Control Console state */
@@ -658,6 +714,18 @@ export interface GameState {
   multiplexVipPassLevel: 0 | 1 | 2 | 3;
   /** v20.0: Cumulative cross-wing VIP pass conversions */
   vipPassConversions: number;
+  /** v17.0: Streamer accumulated followers */
+  followers: number;
+  /** v17.0: Cumulative livestream gifts / tips revenue */
+  streamRevenue: number;
+  /** v17.0: Cumulative streamer bad reviews */
+  badReviewCount: number;
+  /** v17.0: VIP membership card holders (4B) */
+  vipMembers: VipMember[];
+  /** v17.0: Paid advertising campaign state (4C) */
+  ads: AdCampaignState;
+  /** v17.0: Managed out-of-town branches (4D) */
+  branches: BranchState[];
   /** #04: Player-customized prop slot modes per room node */
   slotConfigs: Record<string, PropSlotMode>;
   /** #05: Active 3D incidents (blackout / broken rig) awaiting technician or emergency fix */
