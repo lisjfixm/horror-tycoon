@@ -119,6 +119,58 @@ import {
   studentPartyVerdict,
   TIMID_COUPLE_BOLDNESS,
 } from './v16Systems';
+import {
+  createInitialV16_3State,
+  normalizeV16_3State,
+  syncDirectorMissions,
+} from './v16_3Systems';
+import {
+  CURSED_RELIC_CATALOG,
+  applyV16_4SettlementEffects,
+  computeV16_4RelicBonuses,
+  createInitialV16_4State,
+  autoSocketBestRelics,
+  normalizeV16_4State,
+  tickNightCrisis,
+  tickShowtime,
+} from './v16_4Systems';
+import {
+  CATHEDRAL_SEALS,
+  applyV16_5SettlementEffects,
+  createInitialV16_5State,
+  evaluateCathedralSeals,
+  getSymphonyMovementDef,
+  normalizeV16_5State,
+  tickV16_5Systems,
+} from './v16_5Systems';
+import {
+  applyV16_6SettlementEffects,
+  createInitialV16_6State,
+  normalizeV16_6State,
+  tickV16_6Systems,
+} from './v16_6Systems';
+import {
+  DIRECTOR_BOUNTIES,
+  applyV16_7SettlementEffects,
+  computeActiveResonances,
+  createInitialV16_7State,
+  normalizeV16_7State,
+} from './v16_7Systems';
+import {
+  applyV16_8SettlementEffects,
+  createInitialV16_8State,
+  getNocturneFestivalDef,
+  normalizeV16_8State,
+  tickV16_8Systems,
+} from './v16_8Systems';
+import {
+  applyV16_2SettlementEffects,
+  createInitialV16_2State,
+  PHANTOM_CODEX,
+  getNightModifierDef,
+  normalizeV16_2State,
+  tickV16_2Systems,
+} from './v16_2Systems';
 import { buyV8Batch } from './v8Systems';
 import { V9_GLOBAL_RIVALS, claimRivalBounty } from './v9Systems';
 import { enableRecommendedPolicies } from './v5Systems';
@@ -1216,6 +1268,13 @@ export function createInitialGameState(seed = 20261129): GameState {
     slotConfigs: {},
     activeIncidents: [],
     subwayCluesFound: 0,
+    v16_2: createInitialV16_2State(),
+    v16_3: createInitialV16_3State(seed),
+    v16_4: createInitialV16_4State(),
+    v16_5: createInitialV16_5State(),
+    v16_6: createInitialV16_6State(),
+    v16_7: createInitialV16_7State(),
+    v16_8: createInitialV16_8State(),
     rngSeed: nextSeed,
   };
 }
@@ -2278,6 +2337,34 @@ export function settleSession(
   withV5 = applyMultiplexSettlementEffects(withV5, report, wasForcedStop);
   withV5 = applyV15SettlementEffects(withV5, report, wasForcedStop);
   withV5 = applyV16SettlementEffects(withV5, report, wasForcedStop);
+  if (!wasForcedStop) {
+    const v162Res = applyV16_2SettlementEffects(withV5, report);
+    withV5 = v162Res.state;
+    Object.assign(report, v162Res.report);
+    const v164Cloned: GameState = {
+      ...withV5,
+      v16_4: withV5.v16_4 ? { ...withV5.v16_4, venueMastery: { ...withV5.v16_4.venueMastery } } : createInitialV16_4State(),
+    };
+    applyV16_4SettlementEffects(v164Cloned, report);
+    v164Cloned.v16_5 = v164Cloned.v16_5 ? { ...v164Cloned.v16_5, unlockedSealIds: [...v164Cloned.v16_5.unlockedSealIds] } : createInitialV16_5State();
+    applyV16_5SettlementEffects(v164Cloned, report);
+    v164Cloned.v16_6 = v164Cloned.v16_6 ? normalizeV16_6State(v164Cloned.v16_6) : createInitialV16_6State();
+    const v166Report = applyV16_6SettlementEffects(v164Cloned, report);
+    report.ticketRevenue = v166Report.ticketRevenue;
+    report.netProfit = v166Report.netProfit;
+    report.satisfaction = v166Report.satisfaction;
+    v164Cloned.v16_7 = v164Cloned.v16_7 ? normalizeV16_7State(v164Cloned.v16_7) : createInitialV16_7State();
+    const v167Report = applyV16_7SettlementEffects(v164Cloned, report);
+    report.ticketRevenue = v167Report.ticketRevenue;
+    report.netProfit = v167Report.netProfit;
+    report.satisfaction = v167Report.satisfaction;
+    v164Cloned.v16_8 = v164Cloned.v16_8 ? normalizeV16_8State(v164Cloned.v16_8) : createInitialV16_8State();
+    const v168Report = applyV16_8SettlementEffects(v164Cloned, report);
+    report.ticketRevenue = v168Report.ticketRevenue;
+    report.netProfit = v168Report.netProfit;
+    report.satisfaction = v168Report.satisfaction;
+    withV5 = v164Cloned;
+  }
   if (withV5.autoInvestAllEnabled && !wasForcedStop) {
     const b15 = buyV15Batch(withV5, 2);
     if (b15.ok) withV5 = b15.nextState;
@@ -2562,6 +2649,31 @@ function stepSimulationSingle(
     };
   }
   state = tickStaffAndIncidents(state, dt);
+  state = tickV16_2Systems(state, dt);
+  if (state.v16_4) {
+    const nextV164 = { ...state.v16_4, activeCrisis: state.v16_4.activeCrisis ? { ...state.v16_4.activeCrisis } : null };
+    state = { ...state, v16_4: nextV164 };
+    tickShowtime(state, dt);
+    tickNightCrisis(state, dt);
+  }
+  if (state.v16_5) {
+    const nextV165 = { ...state.v16_5, unlockedSealIds: [...state.v16_5.unlockedSealIds] };
+    state = { ...state, v16_5: nextV165 };
+    tickV16_5Systems(state, dt);
+    if (state.v16_6) {
+      state = { ...state, v16_6: normalizeV16_6State(state.v16_6) };
+    } else {
+      state = { ...state, v16_6: createInitialV16_6State() };
+    }
+    tickV16_6Systems(state, dt);
+    if (state.v16_8) {
+      state = { ...state, v16_8: normalizeV16_8State(state.v16_8) };
+    } else {
+      state = { ...state, v16_8: createInitialV16_8State() };
+    }
+    tickV16_8Systems(state, dt);
+    evaluateCathedralSeals(state);
+  }
   if ((state.escortSprintTimer ?? 0) > 0 || (state.escortSprintCooldown ?? 0) > 0) {
     state = {
       ...state,
@@ -3823,9 +3935,57 @@ export function unlockAllContent(state: GameState): GameState {
     },
     v8: { ...state.v8, ownedIds: V8_UPGRADES.map((u) => u.id) },
     v9: { ...state.v9, ownedTalentIds: V9_TALENTS.map((t) => t.id) },
+    v16_4: {
+      ...(state.v16_4 ?? createInitialV16_4State()),
+      ectoplasmShards: Math.max(99, state.v16_4?.ectoplasmShards ?? 0),
+      totalShardsEarned: Math.max(99, state.v16_4?.totalShardsEarned ?? 0),
+      forgedRelicIds: CURSED_RELIC_CATALOG.map((r) => r.id),
+    },
+    v16_5: {
+      ...(state.v16_5 ?? createInitialV16_5State()),
+      harmonyCharge: 100,
+      unlockedSealIds: CATHEDRAL_SEALS.map((seal) => seal.id),
+    },
+    v16_6: {
+      ...(state.v16_6 ?? createInitialV16_6State()),
+      riftBossesDefeated: Math.max(5, state.v16_6?.riftBossesDefeated ?? 0),
+      wingContractsCompleted: Math.max(3, state.v16_6?.wingContractsCompleted ?? 0),
+    },
+    v16_7: {
+      ...(state.v16_7 ?? createInitialV16_7State()),
+      claimedBountyIds: DIRECTOR_BOUNTIES.map((b) => b.id),
+      peakResonanceCount: 6,
+    },
+    v16_8: {
+      ...(state.v16_8 ?? createInitialV16_8State()),
+      overdriveCount: Math.max(3, state.v16_8?.overdriveCount ?? 0),
+      festivalSessionsCompleted: Math.max(5, state.v16_8?.festivalSessionsCompleted ?? 0),
+    },
     v15: { ...state.v15, ownedIds: V15_ITEMS.map((i) => i.id) },
   };
 }
+
+/**
+ * 測試版本專用：一進入遊戲即解鎖全九大主題館、全升級、全聖物、全圖鑑、全慶典與充裕測試資金。
+ */
+export function createTestBuildUnlockedState(seed = 20261129): GameState {
+  const unlocked = unlockAllContent(createInitialGameState(seed));
+  unlocked.cash = Math.max(999999, unlocked.cash);
+  unlocked.reputation = 100;
+  unlocked.totalEarned = Math.max(2500000, unlocked.totalEarned);
+  unlocked.v16_2 = {
+    ...unlocked.v16_2,
+    codexUnlockedIds: PHANTOM_CODEX.map((c) => c.id),
+  };
+  unlocked.v16_4 = {
+    ...unlocked.v16_4,
+    ectoplasmShards: Math.max(999, unlocked.v16_4.ectoplasmShards),
+    totalShardsEarned: Math.max(999, unlocked.v16_4.totalShardsEarned),
+  };
+  autoSocketBestRelics(unlocked);
+  return unlocked;
+}
+
 
 // === 4-Slot Save / Load System (Slot 1 = Auto, Slots 2-4 = Manual) ===
 export interface StorageLike {
@@ -4004,6 +4164,11 @@ export function loadFromSlot(
       slotConfigs: normalizeSlotConfigs(st.slotConfigs),
       activeIncidents: normalizeIncidentList(st.activeIncidents),
       subwayCluesFound: clampFiniteNumber(st.subwayCluesFound, 0, 0, 3),
+      v16_2: normalizeV16_2State(st.v16_2),
+      v16_5: normalizeV16_5State((st as unknown as Record<string, unknown>).v16_5),
+      v16_6: normalizeV16_6State((st as unknown as Record<string, unknown>).v16_6),
+      v16_7: normalizeV16_7State((st as unknown as Record<string, unknown>).v16_7),
+      v16_8: normalizeV16_8State((st as unknown as Record<string, unknown>).v16_8),
       autoAssistEnabled: guardBool(st.autoAssistEnabled),
       speedMultiplier: ([1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024].includes(Number(st.speedMultiplier)) ? Number(st.speedMultiplier) : 1) as SpeedMultiplier,
       rngSeed: nextSeed,
@@ -4319,6 +4484,11 @@ export function importSaveJson(
       slotConfigs: normalizeSlotConfigs(st.slotConfigs),
       activeIncidents: normalizeIncidentList(st.activeIncidents),
       subwayCluesFound: clampFiniteNumber(st.subwayCluesFound, 0, 0, 3),
+      v16_2: normalizeV16_2State(st.v16_2),
+      v16_5: normalizeV16_5State((st as unknown as Record<string, unknown>).v16_5),
+      v16_6: normalizeV16_6State((st as unknown as Record<string, unknown>).v16_6),
+      v16_7: normalizeV16_7State((st as unknown as Record<string, unknown>).v16_7),
+      v16_8: normalizeV16_8State((st as unknown as Record<string, unknown>).v16_8),
       autoAssistEnabled: guardBool(st.autoAssistEnabled),
       speedMultiplier: ([1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024].includes(Number(st.speedMultiplier)) ? Number(st.speedMultiplier) : 1) as SpeedMultiplier,
       rngSeed: nextSeed,
@@ -4392,10 +4562,15 @@ export function computePowerLoad(state: GameState): {
   const rawLoad = venueKw + upgradeKw + (state.seasonalTheme !== 'none' ? 10 : 0);
   const hasEnergyTech = (state.researchedTechs ?? []).includes('tech_energy_recovery');
   const hasZeroWear = (state.researchedTechs ?? []).includes('tech_zero_wear_servos');
-  const loadMult = (hasEnergyTech ? 0.8 : 1.0) * (hasZeroWear ? 0.85 : 1.0);
+  const nightPowerMult = getNightModifierDef(state.v16_2?.nightModifier).powerLoadMult;
+  const loadMult = (hasEnergyTech ? 0.8 : 1.0) * (hasZeroWear ? 0.85 : 1.0) * nightPowerMult;
   const v8PowerSaved = computeV8Totals(state).powerSavedKw;
   const v15PowerSaved = computeV15Totals(state).powerSavedKw;
-  const loadKw = Math.max(10, Math.round(rawLoad * loadMult) - v8PowerSaved - v15PowerSaved);
+  const relicPowerMult = 1 - computeV16_4RelicBonuses(state).globalPowerSavePct / 100;
+  const symPowerMult = 1 - getSymphonyMovementDef(state.v16_5?.activeMovement).powerSavePct / 100;
+  const resPowerMult = 1 - computeActiveResonances(state).powerSavePct / 100;
+  const festPowerMult = 1 - getNocturneFestivalDef(state.v16_8?.activeFestival).powerSavePct / 100;
+  const loadKw = Math.max(10, Math.round(rawLoad * loadMult * relicPowerMult * symPowerMult * resPowerMult * festPowerMult) - v8PowerSaved - v15PowerSaved);
   const solarKw = (state.v4?.levels?.v4_solar_panels ?? 0) * 15;
   const v9CapKw = computeV9TalentBonuses(state.v9).powerCapacityBonusKw;
   const capacityKw = (state.powerGrid?.capacityKw ?? 80) + solarKw + v9CapKw;

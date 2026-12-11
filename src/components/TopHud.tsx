@@ -2,9 +2,11 @@ import React from 'react';
 import { VENUE_META, WEATHER_CATALOG } from '../game/catalog';
 import { computeBrandStarRating, computePowerLoad, formatNightHour } from '../game/simulation';
 import { computeGlobalRank } from '../game/v9Systems';
-import { computeWingLiveStats, MULTIPLEX_WINGS } from '../game/multiplexSystem';
+import { getAnomalyEntry, getNightModifierDef } from '../game/v16_2Systems';
+import { countClaimableMissions } from '../game/v16_3Systems';
+import { getNightCrisisDef, getShowtimeTierInfo } from '../game/v16_4Systems';
 import type { GameState, SpeedMultiplier, VenueMetrics, VenueThemeId } from '../game/types';
-import { IconAlert, IconPause, IconVolumeOff, IconVolumeOn } from './Icons';
+import { IconAlert, IconPause, IconSearch, IconVolumeOff, IconVolumeOn } from './Icons';
 
 interface TopHudProps {
   state: GameState;
@@ -15,37 +17,33 @@ interface TopHudProps {
   onToggleMute: () => void;
   onPause: () => void;
   onOpenHelp: () => void;
+  onOpenCommandPalette: () => void;
+  onCaptureAnomaly: (anomalyId: string, x: number, z: number) => void;
+  onOpenDirectorDrawer: () => void;
   autoTour: boolean;
   onToggleAutoTour: () => void;
   onEmergencyFixIncident: (incidentId: string) => void;
+  onOpenCrisisModal: () => void;
+  cinemaTour: boolean;
+  onToggleCinemaTour: () => void;
+  onTriggerGrandFinale: () => void;
+  onStrikeRiftBoss: () => void;
 }
 
 const STATUS_META: Record<GameState['venueStatus'], { label: string; colorClass: string; dotClass: string }> = {
-  running: { label: '場次運行中', colorClass: 'text-[#34d399]', dotClass: 'bg-[#34d399]' },
-  intermission: { label: '場次空檔', colorClass: 'text-[#f59e0b]', dotClass: 'bg-[#f59e0b]' },
-  stopping: { label: '待本團離場停工', colorClass: 'text-[#fbbf24]', dotClass: 'bg-[#fbbf24]' },
-  construction: { label: '停工施工中', colorClass: 'text-[#7dd3fc]', dotClass: 'bg-[#7dd3fc]' },
+  running: { label: '運行中', colorClass: 'text-[#34d399]', dotClass: 'bg-[#34d399]' },
+  intermission: { label: '空檔中', colorClass: 'text-[#f59e0b]', dotClass: 'bg-[#f59e0b]' },
+  stopping: { label: '待離場停工', colorClass: 'text-[#fbbf24]', dotClass: 'bg-[#fbbf24]' },
+  construction: { label: '施工中', colorClass: 'text-[#7dd3fc]', dotClass: 'bg-[#7dd3fc]' },
 };
 
 const BALANCE_STYLE: Record<
   VenueMetrics['balanceStatus'],
   { textClass: string; pillClass: string; desc: string }
 > = {
-  剛好: {
-    textClass: 'text-[#34d399]',
-    pillClass: 'bg-[#183329] border-[#34d399]/50',
-    desc: '平衡剛好',
-  },
-  太嚇: {
-    textClass: 'text-[#f87171]',
-    pillClass: 'bg-[#2a1515] border-[#ef4444]/50',
-    desc: '驚嚇偏高（太嚇）',
-  },
-  太卡: {
-    textClass: 'text-[#fbbf24]',
-    pillClass: 'bg-[#1a1811] border-[#f59e0b]/50',
-    desc: '引導不足（太卡）',
-  },
+  剛好: { textClass: 'text-[#34d399]', pillClass: 'bg-[#183329] border-[#34d399]/50', desc: '平衡剛好' },
+  太嚇: { textClass: 'text-[#f87171]', pillClass: 'bg-[#2a1515] border-[#ef4444]/50', desc: '太嚇' },
+  太卡: { textClass: 'text-[#fbbf24]', pillClass: 'bg-[#1a1811] border-[#f59e0b]/50', desc: '太卡' },
 };
 
 export function TopHud({
@@ -56,51 +54,62 @@ export function TopHud({
   onToggleMute,
   onPause,
   onOpenHelp,
+  onOpenCommandPalette,
+  onCaptureAnomaly,
+  onOpenDirectorDrawer,
   autoTour,
   onToggleAutoTour,
   onEmergencyFixIncident,
   onToggleAutoAssist,
+  onOpenCrisisModal,
+  cinemaTour,
+  onToggleCinemaTour,
+  onTriggerGrandFinale,
+  onStrikeRiftBoss,
 }: TopHudProps) {
   const activeVenue: VenueThemeId = state.activeVenue ?? 'hospital';
+  const claimableMissions = countClaimableMissions(state.v16_3);
   const venueMeta = VENUE_META[activeVenue] ?? VENUE_META.hospital;
   const isHospital = activeVenue === 'hospital';
   const activeStatus = isHospital
     ? state.venueStatus
     : (state.expansionRuns?.[activeVenue]?.status ?? 'running');
   const statusInfo = STATUS_META[activeStatus] ?? STATUS_META.running;
-  const activeVenueStaffCount = (state.staff ?? []).filter(
-    (s) => !s.resting && s.assignedVenue === activeVenue,
-  ).length;
   const balanceInfo = BALANCE_STYLE[metrics.balanceStatus];
   const activeGuestCount = isHospital
     ? (state.guests ?? []).filter((g) => !g.exited).length
     : (state.expansionRuns?.[activeVenue]?.guests ?? []).filter((g) => !g.exited).length;
-  // m-05: 僅計算實際 running 的館（醫院＋各擴充分館），不把解鎖但停工施工中的館算入
-  const runningVenueCount = (() => {
-    let count = 0;
-    if (state.venueStatus === 'running') count += 1;
-    for (const run of Object.values(state.expansionRuns ?? {})) {
-      if (run?.status === 'running') count += 1;
-    }
-    return count;
-  })();
+
   const brandRating = computeBrandStarRating(state);
   const globalRank = computeGlobalRank(state);
   const powerLoad = computePowerLoad(state);
-  const wingLive = computeWingLiveStats(state);
   const weatherMeta = WEATHER_CATALOG.find((w) => w.id === (state.weather ?? 'clear')) ?? WEATHER_CATALOG[0];
+  const nightMod = getNightModifierDef(state.v16_2?.nightModifier);
+  const activeAnomaly = (state.v16_2?.activeAnomalies ?? []).find((a) => a.venueTheme === activeVenue)
+    ?? state.v16_2?.activeAnomalies?.[0]
+    ?? null;
+  const activeIncident = state.activeIncidents?.[0] ?? null;
+  const activeCrisis = state.v16_4?.activeCrisis ?? null;
+  const activeCrisisDef = activeCrisis ? getNightCrisisDef(activeCrisis.crisisId) : undefined;
+  const showtimeChain = state.v16_4?.showtimeChain ?? 0;
+  const showtimeTier = getShowtimeTierInfo(showtimeChain);
+  const harmonyCharge = state.v16_5?.harmonyCharge ?? 0;
+  const grandFinaleTimer = state.v16_5?.grandFinaleTimer ?? 0;
+  const overdriveTimer = state.v16_8?.overdriveTimer ?? 0;
+  const finaleReady = harmonyCharge >= 100 && grandFinaleTimer <= 0;
+  const activeRiftBoss = state.v16_6?.activeRiftBoss ?? null;
 
   return (
     <div className="fixed top-0 left-0 right-0 z-20 pointer-events-none px-4 pt-3">
-      <div className="mx-auto max-w-[1400px] flex flex-wrap items-center justify-between gap-3">
-        {/* Top-Left Venue Identity & Live Status Strip */}
+      <div className="mx-auto max-w-[1440px] flex flex-wrap items-center justify-between gap-2.5">
+        {/* Top-Left: Streamlined Venue Identity & Live Status */}
         <div
-          className="pointer-events-auto hud-glass flex flex-wrap items-center gap-4 px-4 py-2 rounded-lg border border-[#2c423b]"
+          className={`pointer-events-auto hud-glass flex items-center gap-3.5 px-4 py-2 rounded-xl border border-[#315046]/80 ${overdriveTimer > 0 || grandFinaleTimer > 0 ? "hud-shimmer-ring" : ""}`}
           style={{ borderLeft: `3px solid ${venueMeta.accentHex}` }}
         >
           <div className="flex flex-col">
-            <span className="text-[11px] text-[#8ba59b] tracking-wider">
-              {venueMeta.tierLabel} · {venueMeta.doorCode}
+            <span className="text-[10px] text-[#8ba59b] tracking-wider">
+              {venueMeta.doorCode} · {formatNightHour(state.nightHour ?? 19)} · {weatherMeta.label}
             </span>
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-[#eef5f2] whitespace-nowrap" data-testid="active-venue-name">
@@ -131,7 +140,7 @@ export function TopHud({
 
           <div className="h-7 w-px bg-[#22342e]" aria-hidden="true" />
 
-          <div className="flex flex-wrap items-center gap-3 text-xs whitespace-nowrap">
+          <div className="flex items-center gap-2.5 text-xs whitespace-nowrap">
             <span
               className={`inline-flex items-center gap-1.5 font-medium ${statusInfo.colorClass}`}
               data-testid="venue-status"
@@ -142,181 +151,195 @@ export function TopHud({
               />
               {statusInfo.label}
             </span>
-            <span className="text-[#5e746c]" aria-hidden="true">·</span>
             <span className="text-[#8ba59b] font-mono-nums tabular-nums">
               {activeStatus === 'running' || activeStatus === 'stopping'
-                ? `場內 ${activeGuestCount} 人`
+                ? `${activeGuestCount} 人`
                 : activeStatus === 'intermission'
-                  ? `下團倒數 ${Math.ceil(
+                  ? `${Math.ceil(
                       isHospital
                         ? state.intermissionTimer
                         : (state.expansionRuns?.[activeVenue]?.intermissionTimer ?? 0),
-                    )} 秒`
-                  : '硬體升級已解鎖'}
+                    )}s`
+                  : '可升級'}
             </span>
-            {runningVenueCount > 1 && (
-              <>
-                <span className="text-[#5e746c] hidden md:inline" aria-hidden="true">·</span>
-                <span className="text-[#7dd3fc] font-mono-nums tabular-nums hidden md:inline">
-                  同步運行 {runningVenueCount} 館
-                </span>
-              </>
-            )}
-            <span className="text-[#5e746c] hidden sm:inline" aria-hidden="true">·</span>
             <span
               className={`hidden sm:inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap ${balanceInfo.pillClass} ${balanceInfo.textClass}`}
               title={metrics.balanceNote}
               data-testid="balance-status"
             >
-              體驗狀態：{balanceInfo.desc}
+              {balanceInfo.desc}
             </span>
-            {activeVenueStaffCount > 0 && (
-              <>
-                <span className="text-[#5e746c] hidden lg:inline" aria-hidden="true">·</span>
-                <span className="text-[#6ee7b7] font-mono-nums tabular-nums hidden lg:inline">
-                  執勤 {activeVenueStaffCount} 人
-                </span>
-              </>
+            {grandFinaleTimer > 0 && (
+              <span
+                data-testid="hud-finale-active"
+                className="inline-flex items-center gap-1 rounded border border-[#facc15]/80 bg-[#2a2108] px-1.5 py-0.5 text-[10px] font-mono-nums font-bold text-[#fde047]"
+                title="終章大合奏演奏中：全館票房 +35%"
+              >
+                終章 {Math.ceil(grandFinaleTimer)}s
+              </span>
             )}
-            <span className="text-[#5e746c] hidden xl:inline" aria-hidden="true">·</span>
-            <span
-              className={`font-mono-nums tabular-nums hidden xl:inline ${
-                (state.nightHour ?? 19) >= 22 && (state.nightHour ?? 19) <= 24
-                  ? 'text-[#fbbf24] font-semibold'
-                  : 'text-[#8ba59b]'
-              }`}
-              title="夜場時鐘（22:00–00:00 為午夜黃金尖峰時段，門票收益 +12%）"
-            >
-              {formatNightHour(state.nightHour ?? 19)}
-            </span>
-            <span className="text-[#5e746c] hidden xl:inline" aria-hidden="true">·</span>
-            <span className="text-[#7dd3fc] hidden xl:inline" title={weatherMeta.description}>
-              {weatherMeta.label}
-            </span>
-            <span className="text-[#5e746c] hidden 2xl:inline" aria-hidden="true">·</span>
-            <span
-              className={`hidden 2xl:inline font-mono-nums tabular-nums ${
-                (state.usherEscortLevel ?? 0) > 0 ? 'text-[#6ee7b7]' : 'text-[#fbbf24]'
-              }`}
-              title="大廳領路帶位員等級"
-            >
-              {(state.usherEscortLevel ?? 0) > 0 ? `領路 Lv.${state.usherEscortLevel}` : '無領路'}
-            </span>
-            {powerLoad.overloaded && !state.powerGrid?.backupGeneratorOwned && (
-              <>
-                <span className="text-[#5e746c]" aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 rounded border border-[#ef4444]/70 bg-[#2a1515] px-1.5 py-0.5 text-[10px] font-semibold text-[#f87171]">
-                  <IconAlert className="w-3 h-3" />
-                  配電過載
-                </span>
-              </>
+            {overdriveTimer > 0 && (
+              <span
+                data-testid="hud-overdrive-active"
+                className="inline-flex items-center gap-1 rounded border border-[#38bdf8]/80 bg-[#0d2230] px-1.5 py-0.5 text-[10px] font-mono-nums font-bold text-[#7dd3fc]"
+                title="靈質超頻生效中：全館票房 +40%"
+              >
+                超頻 {Math.ceil(overdriveTimer)}s
+              </span>
             )}
-            {(state.activeIncidents?.length ?? 0) > 0 && (
-              <>
-                <span className="text-[#5e746c]" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => onEmergencyFixIncident(state.activeIncidents?.[0]?.id ?? '')}
-                  className="hud-btn-press inline-flex items-center gap-1 rounded border border-[#ef4444]/80 bg-[#2a1515] px-2 py-0.5 text-[10px] font-semibold font-mono-nums tabular-nums text-[#f87171] hover:bg-[#3a1d1d]"
-                  title="點擊花費 $120 遠端緊急修復故障機關（或等待現場技師自動搶修）"
-                >
-                  <IconAlert className="w-3 h-3" />
-                  故障搶修 ($120)
-                </button>
-              </>
+            {showtimeChain >= 2 && (
+              <button
+                type="button"
+                onClick={onOpenDirectorDrawer}
+                data-testid="hud-showtime-pill"
+                className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-mono-nums font-bold cursor-pointer"
+                style={{
+                  borderColor: `${showtimeTier.colorHex}80`,
+                  backgroundColor: `${showtimeTier.colorHex}1e`,
+                  color: showtimeTier.colorHex,
+                }}
+                title={`${showtimeTier.label}：票房 ${showtimeTier.revMult.toFixed(2)}x`}
+              >
+                <span>狂熱 x{showtimeChain}</span>
+              </button>
             )}
-            {/* v21.0 Compact 3-Wing Multiplex Live Strip */}
-            <div className="hidden 2xl:flex items-center gap-1.5 pl-1">
-              {MULTIPLEX_WINGS.map((w) => {
-                const st = wingLive[w.id] ?? { guestCount: 0, lostCount: 0, staffCount: 0, mastered: false };
-                return (
-                  <span
-                    key={w.id}
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono-nums tabular-nums ${
-                      st.lostCount > 0
-                        ? 'bg-[#1a1811] border-[#f59e0b]/70 text-[#fbbf24]'
-                        : 'bg-[#101816] border-[#22342e] text-[#8ba59b]'
-                    }`}
-                    title={`${w.code}（${w.name}）：場內 ${st.guestCount} 客團 · 迷航 ${st.lostCount} 人`}
-                  >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: w.accentHex }}
-                      aria-hidden="true"
-                    />
-                    <span>{w.code.replace(' 翼', '')}:{st.guestCount}</span>
-                  </span>
-                );
-              })}
-            </div>
-            {state.vipInspectionActive && (
-              <>
-                <span className="text-[#5e746c]" aria-hidden="true">·</span>
-                <span className="inline-flex items-center rounded border border-[#f59e0b]/70 bg-[#1a1811] px-1.5 py-0.5 text-[10px] font-semibold text-[#fbbf24]">
-                  VIP 評審私訪中
-                </span>
-              </>
+            {nightMod.id !== 'standard' && (
+              <span
+                className="hidden lg:inline-flex items-center gap-1 rounded border border-[#2c423b] bg-[#101816] px-1.5 py-0.5 text-[10px] font-medium text-[#dce7e2]"
+                title={`${nightMod.name}：${nightMod.description}`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: nightMod.accentHex }} />
+                <span>{nightMod.name}</span>
+              </span>
             )}
           </div>
         </div>
 
-        {/* Top-Right Core Economy Metrics & Utility Controls */}
-        <div className="pointer-events-auto hud-glass flex flex-wrap items-center gap-4 px-4 py-2 rounded-lg border border-[#2c423b]">
+        {/* Center: Single Smart Contextual Alert Pill (Zero clutter when calm!) */}
+        {activeCrisis && activeCrisisDef ? (
+          <button
+            type="button"
+            onClick={onOpenCrisisModal}
+            data-testid="smart-crisis-pill"
+            className="pointer-events-auto hud-glass hud-btn-press hud-modal-in inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#f59e0b]/85 text-xs font-semibold text-[#fef3c7] bg-[#2a1a07]/90 hover:bg-[#3d250a] shadow-lg"
+            title="點擊開啟午夜突發危機戰術決策"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#f59e0b] hud-status-pulse" aria-hidden="true" />
+            <span>午夜危機：{activeCrisisDef.title}</span>
+            <span className="font-mono-nums text-[#fbbf24]">{Math.ceil(activeCrisis.remainingSec)}s</span>
+          </button>
+        ) : activeRiftBoss ? (
+          <button
+            type="button"
+            onClick={onStrikeRiftBoss}
+            data-testid="smart-rift-boss-pill"
+            className="pointer-events-auto hud-glass hud-btn-press hud-modal-in inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#fb7185]/85 text-xs font-semibold text-[#ffe4e6] bg-[#2c0d16]/90 hover:bg-[#3f1320] shadow-lg"
+            title="點擊反制 3D 裂隙首領核心"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#fb7185] hud-status-pulse" aria-hidden="true" />
+            <span>裂隙首領：{activeRiftBoss.name}</span>
+            <span className="font-mono-nums text-[#fde047]">HP {activeRiftBoss.hp}/{activeRiftBoss.maxHp}</span>
+          </button>
+        ) : finaleReady ? (
+          <button
+            type="button"
+            onClick={onTriggerGrandFinale}
+            data-testid="smart-finale-pill"
+            className="pointer-events-auto hud-glass hud-btn-press hud-modal-in inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#c084fc]/85 text-xs font-semibold text-[#f3e8ff] bg-[#211033]/90 hover:bg-[#31184d] shadow-lg"
+            title="按 [G] 釋放 18 秒終章大合奏（票房 +35% · 靈質 +5 · 技能冷卻 -6s）"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#c084fc] hud-status-pulse" aria-hidden="true" />
+            <span>終章大合奏就緒 [G]</span>
+            <span className="font-mono-nums text-[#fde047]">+35%</span>
+          </button>
+        ) : activeAnomaly ? (
+          <button
+            type="button"
+            onClick={() => onCaptureAnomaly(activeAnomaly.id, activeAnomaly.x, activeAnomaly.z)}
+            data-testid="smart-anomaly-pill"
+            className="pointer-events-auto hud-glass hud-btn-press hud-modal-in inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#38bdf8]/75 text-xs font-semibold text-[#7dd3fc] hover:bg-[#162b33] shadow-lg"
+            title="點擊立即定位並捕獲 3D 靈異異常現象"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#38bdf8] hud-status-pulse" aria-hidden="true" />
+            <span>靈異異常：{getAnomalyEntry(activeAnomaly.kind).name}</span>
+            <span className="font-mono-nums text-[#34d399]">+${activeAnomaly.rewardCash}</span>
+          </button>
+        ) : activeIncident ? (
+          <button
+            type="button"
+            onClick={() => onEmergencyFixIncident(activeIncident.id)}
+            className="pointer-events-auto hud-glass hud-btn-press inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#ef4444]/80 text-xs font-semibold text-[#f87171] hover:bg-[#3a1d1d]"
+            title="點擊花費 $120 遠端緊急修復故障機關"
+          >
+            <IconAlert className="w-3.5 h-3.5" />
+            <span>緊急故障搶修 ($120)</span>
+          </button>
+        ) : powerLoad.overloaded && !state.powerGrid?.backupGeneratorOwned ? (
+          <div className="pointer-events-auto hud-glass inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[#ef4444]/70 text-xs font-semibold text-[#f87171]">
+            <IconAlert className="w-3.5 h-3.5" />
+            <span>配電過載 ({powerLoad.loadKw}/{powerLoad.capacityKw} kW)</span>
+          </div>
+        ) : state.vipInspectionActive ? (
+          <div className="pointer-events-auto hud-glass inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[#f59e0b]/70 text-xs font-semibold text-[#fbbf24]">
+            <span>VIP 評審私訪中</span>
+          </div>
+        ) : claimableMissions > 0 ? (
+        <div className="flex justify-center mt-1.5 pointer-events-auto">
+          <button
+            type="button"
+            onClick={onOpenDirectorDrawer}
+            className="hud-btn-press inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-[#112a22]/95 border border-[#34d399]/75 text-[#6ee7b7] shadow-lg"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#34d399] animate-pulse" />
+            <span>有 {claimableMissions} 張導演任務卡已完成，點擊領獎</span>
+          </button>
+        </div>
+      ) : null}
+
+        {/* Top-Right: Core Economy Metrics & Sleek Controls */}
+        <div className="pointer-events-auto hud-glass flex items-center gap-3 px-4 py-2 rounded-xl border border-[#315046]/80">
           {/* Cash */}
           <div className="flex flex-col items-end">
-            <span className="text-[10px] text-[#8ba59b] tracking-wider">現金資金</span>
+            <span className="text-[10px] text-[#8ba59b] tracking-wider">現金</span>
             <span
-              className="text-base font-semibold text-[#f59e0b] font-mono-nums tabular-nums leading-tight whitespace-nowrap"
+              className="text-sm font-semibold text-[#f59e0b] font-mono-nums tabular-nums leading-tight whitespace-nowrap"
               data-testid="hud-cash"
             >
               ${Math.round(state.cash).toLocaleString()}
             </span>
           </div>
 
-          <div className="h-7 w-px bg-[#22342e]" aria-hidden="true" />
-
-          {/* v22.0 Power Load % */}
-          <div className="hidden xl:flex flex-col items-end" title={`配電負載 ${powerLoad.loadKw} / ${powerLoad.capacityKw} kW`}>
-            <span className="text-[10px] text-[#8ba59b] tracking-wider">電力負載</span>
-            {(() => {
-              const pct = Math.round((powerLoad.loadKw / Math.max(1, powerLoad.capacityKw)) * 100);
-              const cls =
-                pct >= 95 ? 'text-[#f87171]' : pct >= 75 ? 'text-[#fbbf24]' : 'text-[#6ee7b7]';
-              return <span className={`text-base font-semibold font-mono-nums tabular-nums leading-tight whitespace-nowrap ${cls}`}>{pct}%</span>;
-            })()}
-          </div>
-
-          <div className="h-7 w-px bg-[#22342e] hidden xl:block" aria-hidden="true" />
+          <div className="h-6 w-px bg-[#22342e]" aria-hidden="true" />
 
           {/* Reputation */}
           <div className="flex flex-col items-end">
-            <span className="text-[10px] text-[#8ba59b] tracking-wider">口碑評價</span>
+            <span className="text-[10px] text-[#8ba59b] tracking-wider">口碑</span>
             <span
-              className="text-base font-semibold text-[#34d399] font-mono-nums tabular-nums leading-tight whitespace-nowrap"
+              className="text-sm font-semibold text-[#34d399] font-mono-nums tabular-nums leading-tight whitespace-nowrap"
               data-testid="hud-reputation"
             >
               {Math.round(state.reputation)}
-              <span className="text-xs text-[#5e746c] font-normal">/100</span>
+              <span className="text-[10px] text-[#5e746c] font-normal">/100</span>
             </span>
           </div>
 
-          <div className="h-7 w-px bg-[#22342e] hidden sm:block" aria-hidden="true" />
+          <div className="h-6 w-px bg-[#22342e] hidden sm:block" aria-hidden="true" />
 
-          {/* Session Counter */}
+          {/* Session Counter & Rank */}
           <div className="hidden sm:flex flex-col items-end">
-            <span className="text-[10px] text-[#8ba59b] tracking-wider">累計場次 · 排名</span>
+            <span className="text-[10px] text-[#8ba59b] tracking-wider">場次 · 排行</span>
             <span
-              className="text-base font-semibold text-[#dce7e2] font-mono-nums tabular-nums leading-tight whitespace-nowrap"
+              className="text-sm font-semibold text-[#dce7e2] font-mono-nums tabular-nums leading-tight whitespace-nowrap"
               data-testid="hud-sessions"
             >
               {state.sessionCount ?? 0}{' '}
-              <span className="text-xs text-[#7dd3fc]">#{globalRank.rank}</span>
+              <span className="text-[11px] text-[#7dd3fc]">#{globalRank.rank}</span>
             </span>
           </div>
 
-          <div className="h-7 w-px bg-[#22342e] hidden sm:block" aria-hidden="true" />
+          <div className="h-6 w-px bg-[#22342e] hidden sm:block" aria-hidden="true" />
 
-          {/* v12.0 Responsive Time Speed Control (Compact Stepper + Select + Quick Presets for Desktop/iPad/Mobile) */}
+          {/* Compact Speed Control */}
           <div className="flex items-center gap-1" role="group" aria-label="模擬倍速控制">
             {(() => {
               const ALL_SPEEDS: SpeedMultiplier[] = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
@@ -334,8 +357,7 @@ export function TopHud({
                       if (canSlow) onSetSpeed(ALL_SPEEDS[curIdx - 1]);
                     }}
                     aria-label="降低模擬倍速"
-                    title="降速"
-                    className="hud-btn-press w-7 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-xs font-semibold text-[#dce7e2] hover:bg-[#1a2824] disabled:bg-[#17221e] disabled:text-[#5e746c]"
+                    className="hud-btn-press w-6 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-xs font-semibold text-[#dce7e2] hover:bg-[#1a2824] disabled:text-[#5e746c]"
                   >
                     -
                   </button>
@@ -346,7 +368,7 @@ export function TopHud({
                       e.currentTarget.blur();
                       onSetSpeed(Number(e.target.value) as SpeedMultiplier);
                     }}
-                    className={`h-7 px-2 rounded border text-xs font-mono-nums tabular-nums font-semibold cursor-pointer ${
+                    className={`h-7 px-1.5 rounded border text-xs font-mono-nums tabular-nums font-semibold cursor-pointer ${
                       state.speedMultiplier >= 16
                         ? 'bg-[#1a1811] text-[#fbbf24] border-[#f59e0b]/70'
                         : 'bg-[#183329] text-[#6ee7b7] border-[#34d399]/60'
@@ -367,35 +389,10 @@ export function TopHud({
                       if (canFast) onSetSpeed(ALL_SPEEDS[curIdx + 1]);
                     }}
                     aria-label="提高模擬倍速"
-                    title="加速"
-                    className="hud-btn-press w-7 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-xs font-semibold text-[#dce7e2] hover:bg-[#1a2824] disabled:bg-[#17221e] disabled:text-[#5e746c]"
+                    className="hud-btn-press w-6 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-xs font-semibold text-[#dce7e2] hover:bg-[#1a2824] disabled:text-[#5e746c]"
                   >
                     +
                   </button>
-                  <div className="hidden xl:flex items-center gap-1 ml-0.5">
-                    {([1, 16, 256, 1024] as const).map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        tabIndex={-1}
-                        aria-label={`切換倍速 ${q}x`}
-                        aria-pressed={state.speedMultiplier === q}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          onSetSpeed(q);
-                        }}
-                        className={`hud-btn-press px-1.5 py-1 text-[11px] font-mono-nums tabular-nums rounded transition-colors ${
-                          state.speedMultiplier === q
-                            ? q >= 16
-                              ? 'bg-[#f59e0b] text-[#07110e] font-semibold'
-                              : 'bg-[#34d399] text-[#07110e] font-semibold'
-                            : 'bg-[#121c19] text-[#8ba59b] hover:text-[#eef5f2] hover:bg-[#1a2824]'
-                        }`}
-                      >
-                        {q}x
-                      </button>
-                    ))}
-                  </div>
                 </>
               );
             })()}
@@ -408,36 +405,33 @@ export function TopHud({
               }}
               aria-label="AI 中控託管開關"
               aria-pressed={Boolean(state.autoAssistEnabled)}
-              title={
-                state.autoAssistEnabled
-                  ? 'AI 中控託管運作中：自動救援卡關客團並連擊驚嚇機關'
-                  : '開啟 AI 中控託管：高倍速時自動發送對講機救援與觸發驚嚇連擊'
-              }
-              className={`hud-btn-press ml-0.5 px-2 py-1 text-[11px] rounded border transition-colors whitespace-nowrap ${
+              title="AI 中控託管：高倍速時自動救援卡關與觸發驚嚇連擊"
+              className={`hud-btn-press ml-0.5 px-2 h-7 text-[11px] rounded border transition-colors whitespace-nowrap ${
                 state.autoAssistEnabled
                   ? 'bg-[#1a1811] text-[#fbbf24] border-[#f59e0b]/70 font-semibold'
-                  : 'bg-[#121c19] text-[#8ba59b] border-[#2c423b] hover:text-[#eef5f2] hover:bg-[#1a2824]'
+                  : 'bg-[#121c19] text-[#8ba59b] border-[#2c423b] hover:text-[#eef5f2]'
               }`}
             >
               {state.autoAssistEnabled ? '託管中' : '託管'}
             </button>
           </div>
 
-          {/* Utility Icon Buttons: Mute [M], Pause [P] */}
-          <div className="flex items-center gap-1.5">
+          {/* Utility Buttons: Command Palette [K], Tour [T], Mute [M], Help [?], Pause [P] */}
+          <div className="flex items-center gap-1">
             <button
               type="button"
               tabIndex={-1}
               onClick={(e) => {
                 e.currentTarget.blur();
-                onToggleMute();
+                onOpenCommandPalette();
               }}
-              aria-label={muted ? '開啟音效 (M)' : '靜音 (M)'}
-              aria-pressed={muted}
-              title={muted ? '開啟音效 [M]' : '靜音 [M]'}
-              className="hud-btn-press w-8 h-8 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-[#dce7e2] hover:bg-[#1a2824] transition-colors"
+              aria-label="全域快速指令面板 (K)"
+              title="全域快速指令面板 [K / Ctrl+K]"
+              data-testid="open-command-palette-btn"
+              className="hud-btn-press inline-flex items-center gap-1 px-2 h-7 rounded border border-[#34d399]/50 bg-[#142620] hover:bg-[#1b352c] text-[#6ee7b7] text-[11px] font-medium whitespace-nowrap"
             >
-              {muted ? <IconVolumeOff className="w-4 h-4 text-[#f87171]" /> : <IconVolumeOn className="w-4 h-4" />}
+              <IconSearch className="w-3.5 h-3.5" />
+              <span className="hidden md:inline font-mono-nums">K</span>
             </button>
             <button
               type="button"
@@ -448,8 +442,8 @@ export function TopHud({
               }}
               aria-label="自動巡房鏡頭導覽 (T)"
               aria-pressed={autoTour}
-              title={autoTour ? '停止自動巡房 [T]' : '開啟自動巡房導覽 [T]'}
-              className={`hud-btn-press px-2 h-8 flex items-center justify-center rounded border transition-colors text-[11px] font-medium whitespace-nowrap ${
+              title={autoTour ? '停止自動巡房 [T]' : '自動巡房導覽 [T]'}
+              className={`hud-btn-press px-2 h-7 flex items-center justify-center rounded border transition-colors text-[11px] font-medium whitespace-nowrap ${
                 autoTour
                   ? 'bg-[#183329] text-[#6ee7b7] border-[#34d399]/70'
                   : 'bg-[#121c19] hover:bg-[#1a2824] text-[#dce7e2] border-[#2c423b]'
@@ -460,13 +454,46 @@ export function TopHud({
             <button
               type="button"
               tabIndex={-1}
+              data-testid="btn-cinema-tour"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleCinemaTour();
+              }}
+              aria-label="3D 電影環繞巡禮"
+              aria-pressed={cinemaTour}
+              title="3D 電影環繞巡禮 [T]：隱藏介面平滑環繞觀賞 3D 場館模型"
+              className={`hud-btn-press hidden md:inline-flex items-center px-2 h-7 text-[11px] rounded border transition-colors whitespace-nowrap ${
+                cinemaTour
+                  ? 'bg-[#1a2c26] text-[#34d399] border-[#34d399]/70 font-semibold'
+                  : 'bg-[#121c19] text-[#8ba59b] border-[#2c423b] hover:text-[#eef5f2]'
+              }`}
+            >
+              巡禮
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
+              aria-label={muted ? '開啟音效 (M)' : '靜音 (M)'}
+              aria-pressed={muted}
+              title={muted ? '開啟音效 [M]' : '靜音 [M]'}
+              className="hud-btn-press w-7 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-[#dce7e2] hover:bg-[#1a2824]"
+            >
+              {muted ? <IconVolumeOff className="w-3.5 h-3.5 text-[#f87171]" /> : <IconVolumeOn className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
               onClick={(e) => {
                 e.currentTarget.blur();
                 onOpenHelp();
               }}
               aria-label="快捷鍵速查表 (?)"
               title="快捷鍵速查表 [?]"
-              className="hud-btn-press w-8 h-8 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-[#dce7e2] hover:bg-[#1a2824] transition-colors font-mono-nums text-xs font-semibold"
+              className="hud-btn-press w-7 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-[#dce7e2] hover:bg-[#1a2824] font-mono-nums text-xs font-semibold"
             >
               ?
             </button>
@@ -479,9 +506,9 @@ export function TopHud({
               }}
               aria-label="暫停遊戲 (P)"
               title="暫停 [P / Esc]"
-              className="hud-btn-press w-8 h-8 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-[#dce7e2] hover:bg-[#1a2824] transition-colors"
+              className="hud-btn-press w-7 h-7 flex items-center justify-center rounded border border-[#2c423b] bg-[#121c19] text-[#dce7e2] hover:bg-[#1a2824]"
             >
-              <IconPause className="w-4 h-4" />
+              <IconPause className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

@@ -50,6 +50,11 @@ import { V9PrestigePanel } from './V9PrestigePanel';
 import { V11StudioPanel } from './V11StudioPanel';
 import { V15GrandPanel } from './V15GrandPanel';
 import { V16ExpansionPanel } from './V16ExpansionPanel';
+import { V16_2DirectorPanel } from './V16_2DirectorPanel';
+import type { DirectorBlueprintId, DirectorSkillId, NightModifierId } from '../game/v16_2Systems';
+import type { SymphonyMovementId } from '../game/v16_5Systems';
+import type { OptimizePresetId } from '../game/v16_6Systems';
+import type { NocturneFestivalId } from '../game/v16_8Systems';
 import type { V15CategoryId } from '../game/v15Systems';
 import type { CustomScenarioDef } from '../game/v11Systems';
 import { MULTIPLEX_VIP_TIERS, MULTIPLEX_WINGS, USHER_ESCORT_TIERS, computeMultiplexDiagnostics, computeWingLiveStats, computeWingSynergies, getMultiplexVipTier, getUsherEscortTier } from '../game/multiplexSystem';
@@ -168,6 +173,29 @@ interface ManagementDrawerProps {
   onRemoveBranchStaff: (branchId: string, staffId: string) => void;
   onSaveSlot: (slotId: 2 | 3 | 4) => void;
   onLoadSlot: (slotId: 1 | 2 | 3 | 4) => void;
+  onCastDirectorSkill: (skillId: DirectorSkillId) => void;
+  onCaptureAnomaly: (anomalyId: string, x: number, z: number) => void;
+  onSelectNightModifier: (modId: NightModifierId) => void;
+  onApplyBlueprint: (bpId: DirectorBlueprintId) => void;
+  onClaimMission: (templateId: string) => void;
+  onRerollMissions: () => void;
+  onForgeRelic: (relicId: string) => void;
+  onSocketRelic: (venueId: VenueThemeId, relicId: string | null) => void;
+  onAutoSocketRelics: () => void;
+  onOpenCrisisModal: () => void;
+  onSetSymphonyMovement: (movId: SymphonyMovementId) => void;
+  onTriggerGrandFinale: () => void;
+  onSmartOptimize: () => void;
+  onSetOptimizePreset: (preset: OptimizePresetId) => void;
+  onToggleSchedule: (enabled: boolean) => void;
+  onApplySchedulePreset: (presetId: string) => void;
+  onSummonRiftBoss: () => void;
+  onStrikeRiftBoss: () => void;
+  onSelectWingContract: (contractId: string) => void;
+  onClaimBounty: (bountyId: string) => void;
+  onClaimAllBounties: () => void;
+  onSetFestival: (festId: NocturneFestivalId) => void;
+  onTriggerOverdrive: () => void;
   onUnlockAll?: () => void;
 }
 
@@ -279,12 +307,42 @@ export function ManagementDrawer({
   onSaveSlot,
   onLoadSlot,
   onUnlockAll,
+  onCastDirectorSkill,
+  onCaptureAnomaly,
+  onSelectNightModifier,
+  onApplyBlueprint,
+  onClaimMission,
+  onRerollMissions,
+  onForgeRelic,
+  onSocketRelic,
+  onAutoSocketRelics,
+  onOpenCrisisModal,
+  onSetSymphonyMovement,
+  onTriggerGrandFinale,
+  onSmartOptimize,
+  onSetOptimizePreset,
+  onToggleSchedule,
+  onApplySchedulePreset,
+  onSummonRiftBoss,
+  onStrikeRiftBoss,
+  onSelectWingContract,
+  onClaimBounty,
+  onClaimAllBounties,
+  onSetFestival,
+  onTriggerOverdrive,
 }: ManagementDrawerProps) {
   const [upgradeCat, setUpgradeCat] = useState<UpgradeCategory>('atmosphere');
   const [upgradeVenue, setUpgradeVenue] = useState<VenueThemeId>(state.activeVenue ?? 'hospital');
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const panelRef = useDialogFocus<HTMLDivElement>(activeTab != null);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (bodyScrollRef.current) {
+      bodyScrollRef.current.scrollTop = 0;
+    }
+  }, [activeTab]);
 
   // m-02: 外部切館、讀檔後同步 drawer 內部升級樹所選分館
   useEffect(() => {
@@ -335,6 +393,7 @@ export function ManagementDrawer({
   );
 
   const titleMap: Record<Exclude<DrawerTab, null>, string> = {
+    v16_2director: '導演指揮部 (v16.9) — 幻影交響、聖物工坊、九館精通與圖鑑',
     upgrades: `${VENUE_META[selectedVenue]?.shortName ?? selectedVenue} — 升級科技樹`,
     staff: '演藝人員排班、檔期行銷與設備保養',
     empire: '帝國策略 — 配電、融資、研發、劇本與同城競品',
@@ -363,7 +422,7 @@ export function ManagementDrawer({
         ref={panelRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="hud-glass hud-modal-in w-full max-w-5xl max-h-[86vh] flex flex-col rounded-xl border border-[#2e483f] overflow-hidden outline-none"
+        className="hud-glass-elevated hud-modal-in w-full max-w-5xl max-h-[86vh] flex flex-col rounded-2xl border border-[#35594d]/85 overflow-hidden outline-none"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-3.5 border-b border-[#1f302a]">
@@ -407,6 +466,7 @@ export function ManagementDrawer({
           >
             {(
               [
+                ['v16_2director', `導演總控 (${state.v16_2?.activeAnomalies?.length ?? 0})`],
                 ['upgrades', '升級樹'],
                 ['staff', `人員行銷 (${(state.staff ?? []).length})`],
                 ['empire', '帝國策略'],
@@ -458,7 +518,40 @@ export function ManagementDrawer({
         })()}
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto console-scroll p-6 space-y-6">
+        <div ref={bodyScrollRef} className="flex-1 overflow-y-auto console-scroll p-6 space-y-6">
+          {/* === TAB 0: V16.2 DIRECTOR HQ === */}
+          {activeTab === 'v16_2director' && (
+            <V16_2DirectorPanel
+              state={state}
+              onCastSkill={onCastDirectorSkill}
+              onCaptureAnomaly={onCaptureAnomaly}
+              onSelectNightModifier={onSelectNightModifier}
+              onApplyBlueprint={onApplyBlueprint}
+              onClaimMission={onClaimMission}
+              onRerollMissions={onRerollMissions}
+              onForgeRelic={onForgeRelic}
+              onSocketRelic={onSocketRelic}
+              onAutoSocketRelics={onAutoSocketRelics}
+              onOpenCrisisModal={onOpenCrisisModal}
+              onSetSymphonyMovement={onSetSymphonyMovement}
+              onTriggerGrandFinale={onTriggerGrandFinale}
+              onSmartOptimize={onSmartOptimize}
+              onSetOptimizePreset={onSetOptimizePreset}
+              onToggleSchedule={onToggleSchedule}
+              onApplySchedulePreset={onApplySchedulePreset}
+              onSummonRiftBoss={onSummonRiftBoss}
+              onStrikeRiftBoss={onStrikeRiftBoss}
+              onSelectWingContract={onSelectWingContract}
+              onClaimBounty={onClaimBounty}
+              onClaimAllBounties={onClaimAllBounties}
+              onSetFestival={onSetFestival}
+              onTriggerOverdrive={onTriggerOverdrive}
+              onLocateVenue={(themeId) => {
+                onSwitchVenue(themeId);
+                onClose();
+              }}
+            />
+          )}
           {/* === TAB 1: UPGRADES === */}
           {activeTab === 'upgrades' && (
             <>

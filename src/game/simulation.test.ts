@@ -1,4 +1,117 @@
+import * as THREE from 'three';
+import { buildV16_9GrandAtelierModels } from '../three/v16_9GrandAtelierModels';
+import {
+  LEGEND_RANK_TIERS,
+  NOCTURNE_FESTIVALS,
+  OVERDRIVE_DURATION_SEC,
+  OVERDRIVE_SHARD_COST,
+  applyV16_8SettlementEffects,
+  canSelectFestival,
+  computeEmpireLegendRank,
+  getNocturneFestivalDef,
+  normalizeV16_8State,
+  setNocturneFestival,
+  tickV16_8Systems,
+  triggerPhantomOverdrive,
+} from './v16_8Systems';
+import {
+  DIRECTOR_BOUNTIES,
+  PHANTOM_RESONANCES,
+  applyV16_7SettlementEffects,
+  claimAllReadyBounties,
+  claimDirectorBounty,
+  computeActiveResonances,
+  countClaimableBounties,
+  normalizeV16_7State,
+} from './v16_7Systems';
+import {
+  MIDNIGHT_SCHEDULE_PRESETS,
+  OPTIMIZE_PRESETS,
+  RIFT_BOSS_CATALOG,
+  WING_SYNC_CONTRACTS,
+  applySchedulePreset,
+  applyV16_6SettlementEffects,
+  evaluateScheduleSynergy,
+  getRiftSlayerRevenueBonusPct,
+  normalizeV16_6State,
+  runSmartOptimizeWithPreset,
+  selectWingContract,
+  setOptimizePreset,
+  strikeRiftBoss,
+  summonRiftBoss,
+  tickV16_6Systems,
+  updateMidnightSchedule,
+} from './v16_6Systems';
 import test from 'node:test';
+import {
+  DIRECTOR_MISSION_CATALOG,
+  claimDirectorMission,
+  countClaimableMissions,
+  getCodexCrystalHex,
+  getVenueForCodexEntry,
+  interactGuestAdvanced,
+  normalizeV16_3State,
+  rerollDirectorMissions,
+  syncDirectorMissions,
+} from './v16_3Systems';
+import {
+  ALL_VENUE_IDS_V16_4,
+  CURSED_RELIC_CATALOG,
+  NIGHT_CRISIS_CATALOG,
+  addEctoplasmShards,
+  addVenueMasteryXp,
+  applyV16_4SettlementEffects,
+  autoSocketBestRelics,
+  computeMasterySummary,
+  computeV16_4RelicBonuses,
+  createInitialV16_4State,
+  forgeCursedRelic,
+  getShowtimeMultipliers,
+  getShowtimeTierInfo,
+  normalizeV16_4State,
+  registerShowtimeAction,
+  resolveNightCrisis,
+  socketRelicToVenue,
+  tickNightCrisis,
+  tickShowtime,
+} from './v16_4Systems';
+import {
+  CATHEDRAL_SEALS,
+  SYMPHONY_MOVEMENTS,
+  addHarmonyCharge,
+  applyV16_5SettlementEffects,
+  computeCathedralSealBonusPct,
+  createInitialV16_5State,
+  evaluateCathedralSeals,
+  getLiveVenuePulseTip,
+  getSymphonyMovementDef,
+  normalizeV16_5State,
+  runDirectorSmartOptimize,
+  setSymphonyMovement,
+  tickV16_5Systems,
+  triggerGrandFinale,
+} from './v16_5Systems';
+
+import {
+  ANOMALY_CATALOG,
+  DIRECTOR_BLUEPRINTS,
+  DIRECTOR_SKILLS,
+  NIGHT_MODIFIERS,
+  PHANTOM_CODEX,
+  VENUE_ANOMALY_ANCHORS,
+  applyDirectorBlueprint,
+  applyV16_2SettlementEffects,
+  capturePhantomAnomaly,
+  computeCodexRevenueBonus,
+  evaluateV16_2Codex,
+  interactWithInspectedGuest,
+  normalizeV16_2State,
+  selectInspectorGuest,
+  setNightModifier,
+  tickV16_2Systems,
+  triggerDirectorSkill,
+} from './v16_2Systems';
+
 import assert from 'node:assert/strict';
 import { buildExpansionWaypoints, buildTourWaypoints, CAMERA_PRESETS, INTERACTIVE_PROP_HOTSPOTS, PROP_SLOTS, WEATHER_CATALOG, UPGRADE_CATALOG, MERCH_CATALOG, TECH_RESEARCH_CATALOG, MILESTONES, ACHIEVEMENTS } from './catalog';
 import {
@@ -6,6 +119,7 @@ import {
   canUnlockExpansionVenue,
   computeVenueMetrics,
   createInitialGameState,
+  createTestBuildUnlockedState,
   createTourGroup,
   isMidnightActive,
   executeForcedStop,
@@ -4560,3 +4674,1877 @@ test('guard: 舊／壞存檔經 load 與 import 兩路徑皆兜底，currentGrou
 
 
 
+
+// === v16.2 Director's Cut & Phantom Architect 完整單元測試（12 項）===
+
+test('v16.2 (1/12): 4 Director Tactical Skills activate, enforce cooldowns, tick down, and apply effects', () => {
+  assert.equal(DIRECTOR_SKILLS.length, 4);
+  let state = createInitialGameState(16201);
+  state = { ...state, cash: 5000 };
+
+  // Cast power_surge
+  const s1 = triggerDirectorSkill(state, 'power_surge');
+  assert.ok((s1.v16_2?.skillActiveTimers.power_surge ?? 0) > 0);
+  assert.ok((s1.v16_2?.skillCooldowns.power_surge ?? 0) > 0);
+  assert.equal(s1.v16_2?.totalSkillsCast, 1);
+
+  // Cooldown guard prevents double-cast
+  const s1Again = triggerDirectorSkill(s1, 'power_surge');
+  assert.equal(s1Again, s1);
+
+  // Cast fog_overdrive & vip_concierge
+  const s2 = triggerDirectorSkill(s1, 'fog_overdrive');
+  assert.ok((s2.v16_2?.skillActiveTimers.fog_overdrive ?? 0) > 0);
+  const s3 = triggerDirectorSkill(s2, 'vip_concierge');
+  assert.equal(s3.v16_2?.totalSkillsCast, 3);
+  assert.ok(s3.cash >= s2.cash);
+
+  // Tick down active timer and cooldown
+  const ticked = tickV16_2Systems(s3, 5);
+  assert.ok((ticked.v16_2?.skillActiveTimers.power_surge ?? 0) < (s3.v16_2?.skillActiveTimers.power_surge ?? 0));
+});
+
+test('v16.2 (2/12): 8 Phantom Anomalies spawn via tick, respect max 2 cap, and have valid anchors for all 9 venues', () => {
+  assert.equal(ANOMALY_CATALOG.length, 8);
+  const venues = ['hospital', 'manor', 'lab', 'morgue', 'cinema', 'subway', 'cruise', 'observatory', 'amusement'] as const;
+  for (const v of venues) {
+    const anchors = VENUE_ANOMALY_ANCHORS[v];
+    assert.ok(Array.isArray(anchors) && anchors.length >= 2, `Missing anomaly anchors for ${v}`);
+    for (const [ax, az] of anchors) {
+      assert.ok(Number.isFinite(ax) && Number.isFinite(az));
+    }
+  }
+
+  let state = createInitialGameState(16202);
+  for (let i = 0; i < 40; i++) {
+    state = tickV16_2Systems(state, 5);
+  }
+  const active = state.v16_2?.activeAnomalies ?? [];
+  assert.ok(active.length >= 1 && active.length <= 2, `Expected 1..2 anomalies, got ${active.length}`);
+});
+
+test('v16.2 (3/12): capturing an active Phantom Anomaly awards cash, rep, combo, and unlocks Codex', () => {
+  let state = createInitialGameState(16203);
+  state = {
+    ...state,
+    v16_2: {
+      ...state.v16_2!,
+      activeAnomalies: [
+        {
+          id: 'anom_test_1',
+          kind: 'weeping_mirror',
+          venueTheme: 'hospital',
+          x: -2.4,
+          z: 0.4,
+          remainingSec: 20,
+          maxSec: 24,
+          rewardCash: 320,
+        },
+      ],
+    },
+  };
+  const beforeCash = state.cash;
+  const after = capturePhantomAnomaly(state, 'anom_test_1');
+  assert.ok(after.cash > beforeCash);
+  assert.equal(after.v16_2?.anomaliesCaptured, 1);
+  assert.equal(after.v16_2?.activeAnomalies.length, 0);
+  assert.ok(after.v16_2?.codexUnlockedIds.includes('codex_an_mirror'));
+});
+
+test('v16.2 (4/12): expiring Phantom Anomaly gently decays durability without crashing or going negative', () => {
+  let state = createInitialGameState(16204);
+  state = {
+    ...state,
+    v16_2: {
+      ...state.v16_2!,
+      activeAnomalies: [
+        {
+          id: 'anom_expire_1',
+          kind: 'rogue_breaker',
+          venueTheme: 'hospital',
+          x: 0,
+          z: 0,
+          remainingSec: 0.5,
+          maxSec: 24,
+          rewardCash: 280,
+        },
+      ],
+    },
+  };
+  const beforeDur = state.venueDurability.hospital ?? 100;
+  const after = tickV16_2Systems(state, 1.0);
+  assert.equal(after.v16_2?.activeAnomalies.length, 0);
+  assert.ok((after.venueDurability.hospital ?? 100) <= beforeDur);
+  assert.ok((after.venueDurability.hospital ?? 0) >= 0);
+});
+
+test('v16.2 (5/12): 8 Night Modifiers switch cleanly and blackout_drill reduces power load', () => {
+  assert.equal(NIGHT_MODIFIERS.length, 8);
+  const base = createInitialGameState(16205);
+  const basePower = computePowerLoad(base).loadKw;
+
+  const drill = setNightModifier(base, 'blackout_drill');
+  assert.equal(drill.v16_2?.nightModifier, 'blackout_drill');
+  const drillPower = computePowerLoad(drill).loadKw;
+  assert.ok(drillPower < basePower, `Expected blackout_drill (${drillPower}) < base (${basePower})`);
+
+  const bloodMoon = setNightModifier(drill, 'blood_full_moon');
+  assert.equal(bloodMoon.v16_2?.nightModifier, 'blood_full_moon');
+});
+
+test('v16.2 (6/12): 4 One-Click Director Haunt Blueprints atomically apply scare script, scent, pricing, and night modifier', () => {
+  assert.equal(DIRECTOR_BLUEPRINTS.length, 4);
+  const base = createInitialGameState(16206);
+  const viral = applyDirectorBlueprint(base, 'viral_stream');
+  assert.equal(viral.v16_2?.activeBlueprint, 'viral_stream');
+  assert.equal(viral.v16_2?.nightModifier, 'streamer_gala');
+
+  const eco = applyDirectorBlueprint(viral, 'eco_steady');
+  assert.equal(eco.v16_2?.activeBlueprint, 'eco_steady');
+  assert.equal(eco.v16_2?.nightModifier, 'blackout_drill');
+});
+
+test('v16.2 (7/12): 16-entry Phantom Codex evaluates milestones and scales permanent revenue bonus (+1% each)', () => {
+  assert.equal(PHANTOM_CODEX.length, 16);
+  let state = createInitialGameState(16207);
+  state = {
+    ...state,
+    v16_2: {
+      ...state.v16_2!,
+      anomaliesCaptured: 12,
+      totalSkillsCast: 15,
+      codexUnlockedIds: ['codex_an_mirror', 'codex_an_phone'],
+    },
+  };
+  const evaluated = evaluateV16_2Codex(state);
+  assert.ok(evaluated.codexUnlockedIds.length > 2);
+  const mult = computeCodexRevenueBonus(evaluated);
+  assert.ok(mult > 1.02 && mult <= 1.16);
+});
+
+test('v16.2 (8/12): Guest Inspector selects guest and triggers scare & calm interactions cleanly', () => {
+  const base = createInitialGameState(16208);
+  const g0 = base.guests[0];
+  assert.ok(g0, 'Expected at least 1 active guest');
+
+  const selected = selectInspectorGuest(base, g0.id);
+  assert.equal(selected.v16_2?.selectedGuestId, g0.id);
+
+  const scared = interactWithInspectedGuest(selected, g0.id, 'scare');
+  const gAfterScare = scared.guests.find((g) => g.id === g0.id)!;
+  assert.ok(gAfterScare.scareCount > g0.scareCount);
+
+  const calmed = interactWithInspectedGuest(scared, g0.id, 'calm');
+  const gAfterCalm = calmed.guests.find((g) => g.id === g0.id)!;
+  assert.ok(gAfterCalm.satisfactionContrib >= gAfterScare.satisfactionContrib);
+});
+
+test('v16.2 (9/12): normalizeV16_2State hardens corrupted/NaN/unknown-enum payloads safely', () => {
+  const dirty = {
+    nightModifier: 'invalid_mod_xyz',
+    activeBlueprint: 12345,
+    skillCooldowns: { power_surge: -50, fog_overdrive: NaN, actor_ambush_rally: 9999 },
+    skillActiveTimers: { power_surge: Infinity },
+    activeAnomalies: [
+      null,
+      { id: 'bad', kind: 'unknown_kind', venueTheme: 'mars', x: NaN, z: 0, remainingSec: -1, maxSec: 20, rewardCash: 100 },
+      { id: 'ok_1', kind: 'cryo_coldspot', venueTheme: 'hospital', x: 1, z: 2, remainingSec: 10, maxSec: 24, rewardCash: 250 },
+    ],
+    anomaliesCaptured: -10,
+    totalSkillsCast: 'not_a_number',
+    codexUnlockedIds: ['codex_an_mirror', 'codex_an_mirror', 'fake_id', 999],
+  };
+  const clean = normalizeV16_2State(dirty);
+  assert.equal(clean.nightModifier, 'standard');
+  assert.equal(clean.activeBlueprint, null);
+  assert.equal(clean.skillCooldowns.power_surge, 0);
+  assert.equal(clean.skillCooldowns.fog_overdrive, 0);
+  assert.equal(clean.activeAnomalies.length, 1);
+  assert.equal(clean.activeAnomalies[0].id, 'ok_1');
+  assert.equal(clean.anomaliesCaptured, 0);
+  assert.equal(clean.totalSkillsCast, 0);
+  assert.deepEqual(clean.codexUnlockedIds, ['codex_an_mirror']);
+});
+
+test('v16.2 (10/12): full v16.2 state persists cleanly across JSON export/import roundtrip', () => {
+  let state = createInitialGameState(16210);
+  state = setNightModifier(state, 'blood_full_moon');
+  state = applyDirectorBlueprint(state, 'max_scare');
+  state = triggerDirectorSkill(state, 'power_surge');
+  state = {
+    ...state,
+    v16_2: {
+      ...state.v16_2!,
+      anomaliesCaptured: 7,
+      codexUnlockedIds: ['codex_an_mirror', 'codex_an_coldspot'],
+    },
+  };
+  const json = exportSaveJson(state);
+  const imp = importSaveJson(json);
+  assert.equal(imp.ok, true);
+  assert.equal(imp.state?.v16_2?.activeBlueprint, 'max_scare');
+  assert.equal(imp.state?.v16_2?.anomaliesCaptured, 7);
+  assert.equal(imp.state?.v16_2?.totalSkillsCast, 1);
+  assert.deepEqual(imp.state?.v16_2?.codexUnlockedIds, ['codex_an_mirror', 'codex_an_coldspot']);
+});
+
+test('v16.2 (11/12): high-speed 256x and 1024x simulation with active v16.2 skills & anomalies stays finite', () => {
+  let state = createInitialGameState(16211);
+  state = { ...state, speedMultiplier: 256 };
+  state = triggerDirectorSkill(state, 'power_surge');
+  state = triggerDirectorSkill(state, 'fog_overdrive');
+  for (let i = 0; i < 10; i++) {
+    state = stepSimulation(state, 0.1, {});
+  }
+  state = { ...state, speedMultiplier: 1024 };
+  for (let i = 0; i < 10; i++) {
+    state = stepSimulation(state, 0.05, {});
+  }
+  assert.ok(Number.isFinite(state.cash) && state.cash >= 0);
+  assert.ok(Number.isFinite(state.reputation));
+  assert.ok((state.v16_2?.activeAnomalies.length ?? 0) <= 2);
+});
+
+test('v16.2 (12/12): applyV16_2SettlementEffects applies night modifier + codex revenue bonus cleanly', () => {
+  let state = createInitialGameState(16212);
+  state = setNightModifier(state, 'blood_full_moon');
+  state = {
+    ...state,
+    v16_2: {
+      ...state.v16_2!,
+      codexUnlockedIds: ['codex_an_mirror', 'codex_an_phone', 'codex_an_chart', 'codex_an_coldspot'],
+    },
+  };
+  const baseReport = {
+    sessionNumber: 1,
+    venueTheme: 'hospital' as const,
+    venueName: '廢棄醫院',
+    guestCount: 6,
+    ticketRevenue: 1000,
+    operatingCost: 200,
+    netProfit: 800,
+    satisfaction: 80,
+    reputationDelta: 2,
+    balanceStatus: '剛好' as const,
+    durationSec: 45,
+    scareHits: 12,
+    stuckEvents: 0,
+    forcedStop: false,
+    compensationPaid: 0,
+    groupType: '一般遊客',
+  };
+  const res = applyV16_2SettlementEffects(state, baseReport as unknown as import('./types').SessionReport);
+  assert.ok(res.report.ticketRevenue > 1000, `Expected boosted ticketRevenue > 1000, got ${res.report.ticketRevenue}`);
+  assert.ok(res.state.cash > state.cash);
+});
+
+// === v16.3 Phantom Atelier & Director's Mission 完整單元測試（12 項）===
+
+test('v16.3 (1/12): defines 12 Director Mission templates and deals 2 distinct active cards on init', () => {
+  assert.ok(DIRECTOR_MISSION_CATALOG.length >= 12);
+  const state = createInitialGameState(16301);
+  assert.equal(state.v16_3?.activeMissions.length, 2);
+  assert.notEqual(
+    state.v16_3?.activeMissions[0].templateId,
+    state.v16_3?.activeMissions[1].templateId,
+  );
+});
+
+test('v16.3 (2/12): syncDirectorMissions tracks skill casts and marks mission completed cleanly', () => {
+  let state = createInitialGameState(16302);
+  state = {
+    ...state,
+    v16_3: {
+      ...state.v16_3!,
+      activeMissions: [
+        { templateId: 'mis_skill_2', progress: 0, target: 2, completed: false, claimed: false, baseline: 0 },
+        { templateId: 'mis_anomaly_1', progress: 0, target: 1, completed: false, claimed: false, baseline: 0 },
+      ],
+    },
+  };
+  state = triggerDirectorSkill(state, 'power_surge');
+  state = triggerDirectorSkill(state, 'fog_overdrive');
+  const synced = syncDirectorMissions(state);
+  assert.equal(synced.activeMissions[0].progress, 2);
+  assert.equal(synced.activeMissions[0].completed, true);
+  assert.equal(countClaimableMissions(synced), 1);
+});
+
+test('v16.3 (3/12): claimDirectorMission awards cash + reputation and deals a fresh replacement card', () => {
+  let state = createInitialGameState(16303);
+  state = {
+    ...state,
+    v16_3: {
+      ...state.v16_3!,
+      activeMissions: [
+        { templateId: 'mis_skill_2', progress: 2, target: 2, completed: true, claimed: false, baseline: 0 },
+        { templateId: 'mis_anomaly_1', progress: 0, target: 1, completed: false, claimed: false, baseline: 0 },
+      ],
+    },
+  };
+  const beforeCash = state.cash;
+  const beforeRep = state.reputation;
+  const after = claimDirectorMission(state, 'mis_skill_2');
+  assert.ok(after.cash > beforeCash);
+  assert.ok(after.reputation >= beforeRep);
+  assert.equal(after.v16_3?.completedMissionCount, 1);
+  assert.notEqual(after.v16_3?.activeMissions[0].templateId, 'mis_skill_2');
+});
+
+test('v16.3 (4/12): rerollDirectorMissions is free once, costs $120 afterwards, and guards low cash', () => {
+  let state = createInitialGameState(16304);
+  const startCash = state.cash;
+  const r1 = rerollDirectorMissions(state);
+  assert.equal(r1.cash, startCash);
+  assert.equal(r1.v16_3?.missionRerollsUsed, 1);
+
+  const r2 = rerollDirectorMissions(r1);
+  assert.equal(r2.cash, startCash - 120);
+  assert.equal(r2.v16_3?.missionRerollsUsed, 2);
+
+  const broke = { ...r2, cash: 50 };
+  const r3 = rerollDirectorMissions(broke);
+  assert.equal(r3, broke);
+});
+
+test('v16.3 (5/12): interactGuestAdvanced spotlight_stream awards tip cash, +1 combo & increments counter', () => {
+  const base = createInitialGameState(16305);
+  const g0 = base.guests[0];
+  assert.ok(g0);
+  const after = interactGuestAdvanced(base, g0.id, 'spotlight_stream');
+  assert.ok(after.cash >= base.cash + 120);
+  assert.equal(after.consoleState.comboCount, base.consoleState.comboCount + 1);
+  assert.equal(after.v16_3?.spotlightsTriggered, 1);
+});
+
+test('v16.3 (6/12): interactGuestAdvanced vip_escort_exit clears stuckSeconds, boosts rep & increments counter', () => {
+  let base = createInitialGameState(16306);
+  const g0 = base.guests[0];
+  base = {
+    ...base,
+    guests: base.guests.map((g, i) => (i === 0 ? { ...g, stuckSeconds: 9, action: 'stuck' as const } : g)),
+  };
+  const after = interactGuestAdvanced(base, g0.id, 'vip_escort_exit');
+  const gAfter = after.guests.find((g) => g.id === g0.id)!;
+  assert.equal(gAfter.stuckSeconds, 0);
+  assert.equal(gAfter.action, 'walking');
+  assert.ok(after.reputation > base.reputation);
+  assert.equal(after.v16_3?.escortRescues, 1);
+});
+
+test('v16.3 (7/12): all 16 Phantom Codex entries map to valid venues and valid hex crystal colors', () => {
+  const validVenues = new Set(['hospital', 'manor', 'lab', 'morgue', 'cinema', 'subway', 'cruise', 'observatory', 'amusement']);
+  for (const entry of PHANTOM_CODEX) {
+    const v = getVenueForCodexEntry(entry.id);
+    const hex = getCodexCrystalHex(entry.id);
+    assert.ok(validVenues.has(v), `Invalid venue ${v} for ${entry.id}`);
+    assert.match(hex, /^#[0-9a-fA-F]{6}$/);
+  }
+});
+
+test('v16.3 (8/12): normalizeV16_3State hardens corrupted/duplicate/unknown mission payloads safely', () => {
+  const dirty = {
+    activeMissions: [
+      null,
+      { templateId: 'nonexistent_mission', progress: 99, target: 10 },
+      { templateId: 'mis_skill_2', progress: NaN, target: 2, completed: false, claimed: true, baseline: -5 },
+      { templateId: 'mis_skill_2', progress: 1, target: 2 },
+    ],
+    completedMissionCount: -3,
+    missionBonusCashEarned: 'bad',
+    spotlightsTriggered: Infinity,
+    escortRescues: 4,
+    missionRerollsUsed: 2,
+  };
+  const clean = normalizeV16_3State(dirty);
+  assert.equal(clean.activeMissions.length, 1);
+  assert.equal(clean.activeMissions[0].templateId, 'mis_skill_2');
+  assert.equal(clean.activeMissions[0].claimed, false);
+  assert.equal(clean.completedMissionCount, 0);
+  assert.equal(clean.spotlightsTriggered, 0);
+  assert.equal(clean.escortRescues, 4);
+});
+
+test('v16.3 (9/12): full v16.3 state persists cleanly across JSON export/import roundtrip', () => {
+  let state = createInitialGameState(16309);
+  state = interactGuestAdvanced(state, state.guests[0].id, 'spotlight_stream');
+  state = interactGuestAdvanced(state, state.guests[0].id, 'vip_escort_exit');
+  state = rerollDirectorMissions(state);
+  const json = exportSaveJson(state);
+  const imp = importSaveJson(json);
+  assert.equal(imp.ok, true);
+  assert.equal(imp.state?.v16_3?.spotlightsTriggered, 1);
+  assert.equal(imp.state?.v16_3?.escortRescues, 1);
+  assert.equal(imp.state?.v16_3?.missionRerollsUsed, 1);
+  assert.equal(imp.state?.v16_3?.activeMissions.length, 2);
+});
+
+test('v16.3 (10/12): countClaimableMissions accurately counts completed unclaimed cards only', () => {
+  const st = normalizeV16_3State({
+    activeMissions: [
+      { templateId: 'mis_skill_2', progress: 2, target: 2, completed: true, claimed: false, baseline: 0 },
+      { templateId: 'mis_anomaly_1', progress: 1, target: 1, completed: true, claimed: true, baseline: 0 },
+    ],
+  });
+  assert.equal(countClaimableMissions(st), 1);
+});
+
+test('v16.3 (11/12): high-speed 1024x simulation with active v16.3 missions stays finite with zero crashes', () => {
+  let state = createInitialGameState(16311);
+  state = { ...state, speedMultiplier: 1024 };
+  for (let i = 0; i < 8; i++) {
+    state = stepSimulation(state, 0.05, {});
+  }
+  assert.ok(Number.isFinite(state.cash) && state.cash >= 0);
+  assert.equal(state.v16_3?.activeMissions.length, 2);
+});
+
+test('v16.3 (12/12): spotlight_stream mission card completes immediately after 1 spotlight interaction', () => {
+  let state = createInitialGameState(16312);
+  state = {
+    ...state,
+    v16_3: {
+      ...state.v16_3!,
+      activeMissions: [
+        { templateId: 'mis_spotlight_1', progress: 0, target: 1, completed: false, claimed: false, baseline: 0 },
+        { templateId: 'mis_escort_1', progress: 0, target: 1, completed: false, claimed: false, baseline: 0 },
+      ],
+    },
+  };
+  const after = interactGuestAdvanced(state, state.guests[0].id, 'spotlight_stream');
+  assert.equal(after.v16_3?.activeMissions[0].completed, true);
+  assert.equal(after.v16_3?.activeMissions[1].completed, false);
+});
+
+
+// ==================== v16.4 Grand Phantom Cathedral & Director's Opus Tests ====================
+
+test('v16.4 (1/24): defines 12 Cursed Relics, 10 Night Crises, and 9 Venue Mastery records on init', () => {
+  assert.equal(CURSED_RELIC_CATALOG.length, 12);
+  assert.equal(NIGHT_CRISIS_CATALOG.length, 10);
+  const state = createInitialGameState();
+  assert.equal(state.v16_4.ectoplasmShards, 4);
+  assert.equal(Object.keys(state.v16_4.venueMastery).length, 9);
+});
+
+test('v16.4 (2/24): Showtime Chain climbs through 5 tiers with rising multipliers', () => {
+  const state = createInitialGameState();
+  assert.equal(getShowtimeTierInfo(0).tier, 0);
+  registerShowtimeAction(state, 2);
+  assert.equal(getShowtimeMultipliers(state).tier, 1);
+  assert.equal(getShowtimeMultipliers(state).revMult, 1.15);
+  registerShowtimeAction(state, 5);
+  assert.equal(getShowtimeMultipliers(state).tier, 3);
+  assert.equal(getShowtimeMultipliers(state).revMult, 1.6);
+});
+
+test('v16.4 (3/24): reaching 10 Showtime Chain triggers Climax Burst cash, rep & +3 shards', () => {
+  const state = createInitialGameState();
+  const cashBefore = state.cash;
+  const shardsBefore = state.v16_4.ectoplasmShards;
+  const res = registerShowtimeAction(state, 10);
+  assert.equal(res.burstTriggered, true);
+  assert.ok(res.burstCash > 0);
+  assert.equal(res.burstShards, 3);
+  assert.equal(state.cash, cashBefore + res.burstCash);
+  assert.equal(state.v16_4.ectoplasmShards, shardsBefore + 3);
+  assert.equal(state.v16_4.totalShowtimeBursts, 1);
+});
+
+test('v16.4 (4/24): Showtime timer decays cleanly to 0 while preserving bestShowtimeChain', () => {
+  const state = createInitialGameState();
+  registerShowtimeAction(state, 6);
+  assert.equal(state.v16_4.showtimeChain, 6);
+  tickShowtime(state, 35);
+  assert.equal(state.v16_4.showtimeChain, 0);
+  assert.equal(state.v16_4.bestShowtimeChain, 6);
+});
+
+test('v16.4 (5/24): forgeCursedRelic deducts shards + cash and prevents duplicates', () => {
+  const state = createInitialGameState();
+  state.cash = 5000;
+  addEctoplasmShards(state, 20);
+  const res1 = forgeCursedRelic(state, 'rel_hospital_scalpel');
+  assert.equal(res1.ok, true);
+  assert.ok(state.v16_4.forgedRelicIds.includes('rel_hospital_scalpel'));
+  const res2 = forgeCursedRelic(state, 'rel_hospital_scalpel');
+  assert.equal(res2.ok, false);
+});
+
+test('v16.4 (6/24): socketRelicToVenue sockets, moves across venues, and unsockets cleanly', () => {
+  const state = createInitialGameState();
+  state.cash = 5000;
+  addEctoplasmShards(state, 20);
+  forgeCursedRelic(state, 'rel_hospital_scalpel');
+  const moveRes = socketRelicToVenue(state, 'morgue', 'rel_hospital_scalpel');
+  assert.equal(moveRes.ok, true);
+  assert.equal(state.v16_4.venueRelicSockets.morgue, 'rel_hospital_scalpel');
+  assert.equal(state.v16_4.venueRelicSockets.hospital, undefined);
+  const removeRes = socketRelicToVenue(state, 'morgue', null);
+  assert.equal(removeRes.ok, true);
+  assert.equal(state.v16_4.venueRelicSockets.morgue, undefined);
+});
+
+test('v16.4 (7/24): Relic Resonance grants 1.5x multiplier when matched to resonanceVenue', () => {
+  const state = createInitialGameState();
+  state.cash = 5000;
+  addEctoplasmShards(state, 20);
+  forgeCursedRelic(state, 'rel_hospital_scalpel'); // 8% base rev -> 12% resonated in hospital
+  socketRelicToVenue(state, 'hospital', 'rel_hospital_scalpel');
+  const resBonus = computeV16_4RelicBonuses(state, 'hospital');
+  assert.equal(resBonus.resonatedCount, 1);
+  assert.ok(Math.abs(resBonus.venueRevenueMult - 1.12) < 0.001);
+  socketRelicToVenue(state, 'morgue', 'rel_hospital_scalpel');
+  const nonResBonus = computeV16_4RelicBonuses(state, 'morgue');
+  assert.equal(nonResBonus.resonatedCount, 0);
+  assert.ok(Math.abs(nonResBonus.venueRevenueMult - 1.08) < 0.001);
+});
+
+test('v16.4 (8/24): autoSocketBestRelics assigns resonated matches to unlocked venues automatically', () => {
+  const state = createInitialGameState();
+  state.unlockedVenues = ['hospital', 'morgue'];
+  state.cash = 10000;
+  addEctoplasmShards(state, 50);
+  forgeCursedRelic(state, 'rel_hospital_scalpel');
+  forgeCursedRelic(state, 'rel_morgue_frostcore');
+  state.v16_4.venueRelicSockets = {};
+  const res = autoSocketBestRelics(state);
+  assert.equal(res.ok, true);
+  assert.equal(res.count, 2);
+  assert.equal(state.v16_4.venueRelicSockets.hospital, 'rel_hospital_scalpel');
+  assert.equal(state.v16_4.venueRelicSockets.morgue, 'rel_morgue_frostcore');
+});
+
+test('v16.4 (9/24): socketed relics reduce computePowerLoad loadKw', () => {
+  const base = createInitialGameState();
+  const baseLoad = computePowerLoad(base).loadKw;
+  base.cash = 10000;
+  addEctoplasmShards(base, 50);
+  forgeCursedRelic(base, 'rel_lab_tesla_coil');
+  socketRelicToVenue(base, 'lab', 'rel_lab_tesla_coil');
+  const reducedLoad = computePowerLoad(base).loadKw;
+  assert.ok(reducedLoad <= baseLoad);
+});
+
+test('v16.4 (10/24): tickNightCrisis triggers an active crisis when cooldown reaches 0 while running', () => {
+  const state = createInitialGameState();
+  state.venueStatus = 'running';
+  state.v16_4.crisisCooldownSec = 1;
+  const res = tickNightCrisis(state, 2);
+  assert.equal(res.triggered, true);
+  assert.ok(state.v16_4.activeCrisis !== null);
+});
+
+test('v16.4 (11/24): resolveNightCrisis applies option rewards, clears crisis & increments counter', () => {
+  const state = createInitialGameState();
+  state.v16_4.activeCrisis = { crisisId: 'cri_ghost_hunters', remainingSec: 30, triggeredAtSession: 1 };
+  const cashBefore = state.cash;
+  const shardsBefore = state.v16_4.ectoplasmShards;
+  const res = resolveNightCrisis(state, 'opt_vip_guide');
+  assert.equal(res.ok, true);
+  assert.equal(state.v16_4.activeCrisis, null);
+  assert.equal(state.v16_4.crisesResolved, 1);
+  assert.equal(state.cash, cashBefore + 420);
+  assert.equal(state.v16_4.ectoplasmShards, shardsBefore + 2);
+});
+
+test('v16.4 (12/24): autoAssistEnabled auto-resolves active night crisis cleanly', () => {
+  const state = createInitialGameState();
+  state.autoAssistEnabled = true;
+  state.v16_4.activeCrisis = { crisisId: 'cri_viral_collab', remainingSec: 39, triggeredAtSession: 1 };
+  const res = tickNightCrisis(state, 2);
+  assert.equal(res.autoResolved, true);
+  assert.equal(state.v16_4.activeCrisis, null);
+  assert.equal(state.v16_4.crisesResolved, 1);
+});
+
+test('v16.4 (13/24): active night crisis auto-resolves safely upon timeout', () => {
+  const state = createInitialGameState();
+  state.v16_4.activeCrisis = { crisisId: 'cri_safety_audit', remainingSec: 2, triggeredAtSession: 1 };
+  const res = tickNightCrisis(state, 5);
+  assert.equal(res.autoResolved, true);
+  assert.equal(state.v16_4.activeCrisis, null);
+});
+
+test('v16.4 (14/24): addVenueMasteryXp levels venue from Lv.0 to Lv.5 and awards shards', () => {
+  const state = createInitialGameState();
+  const shardsBefore = state.v16_4.ectoplasmShards;
+  const r1 = addVenueMasteryXp(state, 'hospital', 150);
+  assert.equal(r1.leveledUp, true);
+  assert.equal(r1.newLevel, 1);
+  const r2 = addVenueMasteryXp(state, 'hospital', 2000);
+  assert.equal(r2.newLevel, 5);
+  assert.ok(state.v16_4.ectoplasmShards > shardsBefore);
+  assert.equal(computeMasterySummary(state).masteredVenues, 1);
+});
+
+test('v16.4 (15/24): applyV16_4SettlementEffects boosts revenue via Showtime, Relic & Mastery and grants shards', () => {
+  const state = createInitialGameState();
+  state.cash = 5000;
+  addEctoplasmShards(state, 20);
+  forgeCursedRelic(state, 'rel_hospital_scalpel');
+  socketRelicToVenue(state, 'hospital', 'rel_hospital_scalpel');
+  registerShowtimeAction(state, 4);
+  const report = {
+    sessionNumber: 1,
+    venueTheme: 'hospital' as const,
+    timestamp: '19:30',
+    groupSize: 6,
+    wasForcedStop: false,
+    satisfaction: 80,
+    durationSeconds: 45,
+    ticketRevenue: 1000,
+    souvenirRevenue: 100,
+    charterRevenue: 0,
+    maintenanceCost: 50,
+    compensationCost: 0,
+    netProfit: 1050,
+    reputationBefore: 50,
+    reputationAfter: 52,
+    reputationDelta: 2,
+    balanceAtRun: '剛好' as const,
+    bottleneckRoom: '主走廊',
+    favoriteFeature: '無影燈',
+    weakestFeature: '無',
+    guestHighlights: [],
+    upgradeSuggestion: '良好',
+  };
+  applyV16_4SettlementEffects(state, report);
+  assert.ok(report.ticketRevenue > 1000);
+  assert.ok(state.v16_4.venueMastery.hospital.xp > 0);
+});
+
+test('v16.4 (16/24): expanded 18-mission catalog includes v16.4 targets and claim awards +4 shards', () => {
+  assert.ok(DIRECTOR_MISSION_CATALOG.length >= 18);
+  let state = createInitialGameState();
+  const shardsBefore = state.v16_4.ectoplasmShards;
+  state.v16_3.activeMissions[0].completed = true;
+  state.v16_3.activeMissions[0].progress = state.v16_3.activeMissions[0].target;
+  state = claimDirectorMission(state, state.v16_3.activeMissions[0].templateId);
+  assert.equal(state.v16_4.ectoplasmShards, shardsBefore + 4);
+});
+
+test('v16.4 (17/24): normalizeV16_4State hardens NaN, invalid relic IDs, duplicate sockets & broken crisis', () => {
+  const norm = normalizeV16_4State({
+    ectoplasmShards: -99,
+    showtimeChain: NaN,
+    forgedRelicIds: ['rel_hospital_scalpel', 'fake_id', 'rel_hospital_scalpel'],
+    venueRelicSockets: {
+      hospital: 'rel_hospital_scalpel',
+      morgue: 'rel_hospital_scalpel',
+      badVenue: 'rel_hospital_scalpel',
+    },
+    activeCrisis: { crisisId: 'nonexistent', remainingSec: 20 },
+    venueMastery: { hospital: { xp: -50, level: 99 } },
+  });
+  assert.equal(norm.ectoplasmShards, 0);
+  assert.equal(norm.showtimeChain, 0);
+  assert.deepEqual(norm.forgedRelicIds, ['rel_hospital_scalpel']);
+  assert.equal(norm.venueRelicSockets.hospital, 'rel_hospital_scalpel');
+  assert.equal(norm.venueRelicSockets.morgue, undefined);
+  assert.equal(norm.activeCrisis, null);
+  assert.equal(norm.venueMastery.hospital.level, 0);
+});
+
+test('v16.4 (18/24): full v16.4 state persists cleanly across JSON export/import roundtrip', () => {
+  const state = createInitialGameState();
+  state.cash = 8000;
+  addEctoplasmShards(state, 30);
+  forgeCursedRelic(state, 'rel_hospital_scalpel');
+  addVenueMasteryXp(state, 'hospital', 350);
+  registerShowtimeAction(state, 5);
+  const raw = exportSaveJson(state);
+  const imported = importSaveJson(raw);
+  assert.equal(imported.ok, true);
+  assert.ok(imported.state);
+  assert.ok(imported.state!.v16_4.forgedRelicIds.includes('rel_hospital_scalpel'));
+  assert.equal(imported.state!.v16_4.venueMastery.hospital.level, 2);
+  assert.equal(imported.state!.v16_4.bestShowtimeChain, 5);
+});
+
+test('v16.4 (19/24): legacy v16.3 save without v16_4 field migrates seamlessly on import', () => {
+  const state = createInitialGameState();
+  const parsed = JSON.parse(exportSaveJson(state));
+  delete parsed.state.v16_4;
+  const imported = importSaveJson(JSON.stringify(parsed));
+  assert.equal(imported.ok, true);
+  assert.ok(imported.state);
+  assert.equal(imported.state!.v16_4.ectoplasmShards, 4);
+  assert.equal(Object.keys(imported.state!.v16_4.venueMastery).length, 9);
+});
+
+test('v16.4 (20/24): 1024x overclock simulation with Showtime & Crisis stays finite with zero crashes', () => {
+  let state = createInitialGameState();
+  state.speedMultiplier = 1024;
+  registerShowtimeAction(state, 8);
+  state.v16_4.crisisCooldownSec = 1;
+  for (let i = 0; i < 40; i++) {
+    state = stepSimulation(state, 0.05);
+  }
+  assert.ok(Number.isFinite(state.cash));
+  assert.ok(Number.isFinite(state.v16_4.ectoplasmShards));
+  assert.ok(Number.isFinite(state.v16_4.showtimeChain));
+});
+
+test('v16.4 (21/24): unlockAllContent unlocks all 12 Cursed Relics and 99+ Ectoplasm Shards', () => {
+  const state = unlockAllContent(createInitialGameState());
+  assert.equal(state.v16_4.forgedRelicIds.length, 12);
+  assert.ok(state.v16_4.ectoplasmShards >= 99);
+});
+
+test('v16.4 (22/24): capturing 3D Phantom Anomaly awards +3 shards and +2 Showtime chain', () => {
+  let state = createInitialGameState();
+  state.v16_2.activeAnomalies.push({
+    id: 'an_test_v164',
+    kind: 'weeping_mirror',
+    venueTheme: 'hospital',
+    x: 0,
+    z: 0,
+    remainingSec: 20,
+    maxSec: 20,
+    rewardCash: 300,
+  });
+  const shardsBefore = state.v16_4.ectoplasmShards;
+  state = capturePhantomAnomaly(state, 'an_test_v164');
+  assert.equal(state.v16_4.ectoplasmShards, shardsBefore + 3);
+  assert.ok(state.v16_4.showtimeChain >= 2);
+});
+
+test('v16.4 (23/24): spotlight_stream guest interaction increments Showtime chain', () => {
+  let state = createInitialGameState();
+  for (let i = 0; i < 10 && state.guests.length === 0; i++) {
+    state = stepSimulation(state, 0.5);
+  }
+  const g = state.guests[0];
+  assert.ok(g);
+  state = interactGuestAdvanced(state, g.id, 'spotlight_stream');
+  assert.ok(state.v16_4.showtimeChain >= 1);
+});
+
+test('v16.4 (24/24): all 9 venues exist in ALL_VENUE_IDS_V16_4 and have valid mastery init', () => {
+  assert.equal(ALL_VENUE_IDS_V16_4.length, 9);
+  const init = createInitialV16_4State();
+  for (const vid of ALL_VENUE_IDS_V16_4) {
+    assert.equal(init.venueMastery[vid].level, 0);
+  }
+});
+
+
+// ==================== v16.5 Phantom Symphony & Living Cathedral Tests ====================
+
+test('v16.5 (1/20): defines 5 Symphony Movements, 10 Cathedral Seals & 20 Director Missions', () => {
+  assert.equal(SYMPHONY_MOVEMENTS.length, 5);
+  assert.equal(CATHEDRAL_SEALS.length, 10);
+  assert.equal(DIRECTOR_MISSION_CATALOG.length, 20);
+  const state = createInitialGameState();
+  assert.equal(state.v16_5.activeMovement, 'serene_overture');
+  assert.equal(state.v16_5.harmonyCharge, 25);
+});
+
+test('v16.5 (2/20): setSymphonyMovement switches movements and rejects invalid IDs', () => {
+  const state = createInitialGameState();
+  const okRes = setSymphonyMovement(state, 'blood_moon_concerto');
+  assert.equal(okRes.ok, true);
+  assert.equal(state.v16_5.activeMovement, 'blood_moon_concerto');
+  const badRes = setSymphonyMovement(state, 'invalid_mov' as never);
+  assert.equal(badRes.ok, false);
+});
+
+test('v16.5 (3/20): addHarmonyCharge scales with movement charge rate and caps at 100', () => {
+  const state = createInitialGameState();
+  setSymphonyMovement(state, 'blood_moon_concerto'); // 1.25x charge rate
+  state.v16_5.harmonyCharge = 20;
+  addHarmonyCharge(state, 20);
+  assert.equal(state.v16_5.harmonyCharge, 45);
+  addHarmonyCharge(state, 500);
+  assert.equal(state.v16_5.harmonyCharge, 100);
+});
+
+test('v16.5 (4/20): triggerGrandFinale requires 100 charge and grants 18s timer, +5 shards & -6s skill cooldowns', () => {
+  const state = createInitialGameState();
+  assert.equal(triggerGrandFinale(state).ok, false);
+  state.v16_5.harmonyCharge = 100;
+  state.v16_2.skillCooldowns.power_surge = 15;
+  const shardsBefore = state.v16_4.ectoplasmShards;
+  const res = triggerGrandFinale(state);
+  assert.equal(res.ok, true);
+  assert.equal(state.v16_5.harmonyCharge, 0);
+  assert.equal(state.v16_5.grandFinaleTimer, 18);
+  assert.equal(state.v16_5.grandFinaleCount, 1);
+  assert.ok(state.v16_4.ectoplasmShards >= shardsBefore + 5);
+  assert.equal(state.v16_2.skillCooldowns.power_surge, 9);
+});
+
+test('v16.5 (5/20): triggerGrandFinale cannot re-trigger while already active', () => {
+  const state = createInitialGameState();
+  state.v16_5.harmonyCharge = 100;
+  assert.equal(triggerGrandFinale(state).ok, true);
+  state.v16_5.harmonyCharge = 100;
+  assert.equal(triggerGrandFinale(state).ok, false);
+});
+
+test('v16.5 (6/20): tickV16_5Systems ticks down grandFinaleTimer and charges harmony while running', () => {
+  const state = createInitialGameState();
+  state.venueStatus = 'running';
+  state.v16_5.harmonyCharge = 10;
+  tickV16_5Systems(state, 2);
+  assert.ok(state.v16_5.harmonyCharge > 10);
+  state.v16_5.grandFinaleTimer = 5;
+  tickV16_5Systems(state, 2);
+  assert.equal(state.v16_5.grandFinaleTimer, 3);
+});
+
+test('v16.5 (7/20): autoAssistEnabled auto-triggers Grand Finale when Harmony Charge reaches 100', () => {
+  const state = createInitialGameState();
+  state.venueStatus = 'running';
+  state.autoAssistEnabled = true;
+  state.v16_5.harmonyCharge = 99;
+  const res = tickV16_5Systems(state, 1);
+  assert.equal(res.finaleAutoTriggered, true);
+  assert.equal(state.v16_5.grandFinaleCount, 1);
+});
+
+test('v16.5 (8/20): cyber_neon_fugue reduces computePowerLoad loadKw', () => {
+  const base = createInitialGameState();
+  setSymphonyMovement(base, 'blood_moon_concerto'); // 0% power save
+  const loadHigh = computePowerLoad(base).loadKw;
+  setSymphonyMovement(base, 'cyber_neon_fugue'); // 14% power save
+  const loadLow = computePowerLoad(base).loadKw;
+  assert.ok(loadLow < loadHigh);
+});
+
+test('v16.5 (9/20): evaluateCathedralSeals unlocks matching seals, adds +5 shards & +2% bonus each', () => {
+  const state = createInitialGameState();
+  state.v16_5.grandFinaleCount = 1;
+  state.v16_4.bestShowtimeChain = 7;
+  const shardsBefore = state.v16_4.ectoplasmShards;
+  const res = evaluateCathedralSeals(state);
+  assert.ok(res.newlyUnlocked.includes('seal_first_encore'));
+  assert.ok(res.newlyUnlocked.includes('seal_showtime_6'));
+  assert.equal(computeCathedralSealBonusPct(state.v16_5), state.v16_5.unlockedSealIds.length * 2);
+  assert.equal(state.v16_4.ectoplasmShards, shardsBefore + res.newlyUnlocked.length * 5);
+  // Idempotent on second call
+  const res2 = evaluateCathedralSeals(state);
+  assert.equal(res2.newlyUnlocked.length, 0);
+});
+
+test('v16.5 (10/20): runDirectorSmartOptimize claims completed missions and sockets forged relics in one click', () => {
+  const state = createInitialGameState();
+  state.cash = 5000;
+  addEctoplasmShards(state, 20);
+  forgeCursedRelic(state, 'rel_hospital_scalpel');
+  state.v16_4.venueRelicSockets = {};
+  state.v16_3.activeMissions[0].completed = true;
+  state.v16_3.activeMissions[0].progress = state.v16_3.activeMissions[0].target;
+  const res = runDirectorSmartOptimize(state);
+  assert.ok(res.actionsTaken >= 2);
+  assert.equal(res.nextState.v16_4.venueRelicSockets.hospital, 'rel_hospital_scalpel');
+  assert.equal(res.nextState.v16_3.completedMissionCount, 1);
+  assert.equal(res.nextState.v16_5.smartOptimizeCount, 1);
+});
+
+test('v16.5 (11/20): applyV16_5SettlementEffects applies movement, seal & finale multipliers and void_requiem shards', () => {
+  const state = createInitialGameState();
+  setSymphonyMovement(state, 'void_requiem');
+  state.v16_5.grandFinaleTimer = 10;
+  const shardsBefore = state.v16_4.ectoplasmShards;
+  const report = {
+    sessionNumber: 1,
+    venueTheme: 'hospital' as const,
+    timestamp: '20:00',
+    groupSize: 6,
+    wasForcedStop: false,
+    satisfaction: 80,
+    durationSeconds: 40,
+    ticketRevenue: 1000,
+    souvenirRevenue: 100,
+    charterRevenue: 0,
+    maintenanceCost: 50,
+    compensationCost: 0,
+    netProfit: 1050,
+    reputationBefore: 50,
+    reputationAfter: 52,
+    reputationDelta: 2,
+    balanceAtRun: '剛好' as const,
+    bottleneckRoom: '主走廊',
+    favoriteFeature: '無影燈',
+    weakestFeature: '無',
+    guestHighlights: [],
+    upgradeSuggestion: '良好',
+  };
+  applyV16_5SettlementEffects(state, report);
+  assert.ok(report.ticketRevenue > 1300);
+  assert.equal(state.v16_4.ectoplasmShards, shardsBefore + 2);
+  assert.equal(state.v16_5.bestSessionRevenue, report.ticketRevenue);
+});
+
+test('v16.5 (12/20): casting a Director Skill adds +12 Harmony Charge', () => {
+  let state = createInitialGameState();
+  state.v16_5.harmonyCharge = 10;
+  state = triggerDirectorSkill(state, 'power_surge');
+  assert.ok(state.v16_5.harmonyCharge >= 22);
+});
+
+test('v16.5 (13/20): capturing a 3D Phantom Anomaly adds +16 Harmony Charge', () => {
+  let state = createInitialGameState();
+  state.v16_5.harmonyCharge = 10;
+  state.v16_2.activeAnomalies.push({
+    id: 'an_test_v165',
+    kind: 'weeping_mirror',
+    venueTheme: 'hospital',
+    x: 0,
+    z: 0,
+    remainingSec: 18,
+    maxSec: 20,
+    rewardCash: 300,
+  });
+  state = capturePhantomAnomaly(state, 'an_test_v165');
+  assert.ok(state.v16_5.harmonyCharge >= 26);
+});
+
+test('v16.5 (14/20): normalizeV16_5State hardens NaN, invalid movement, out-of-range charge & fake seal IDs', () => {
+  const norm = normalizeV16_5State({
+    activeMovement: 'bad_mov',
+    harmonyCharge: 999,
+    grandFinaleTimer: -50,
+    grandFinaleCount: NaN,
+    unlockedSealIds: ['seal_first_encore', 'fake_seal', 'seal_first_encore'],
+    bestSessionRevenue: -100,
+  });
+  assert.equal(norm.activeMovement, 'serene_overture');
+  assert.equal(norm.harmonyCharge, 100);
+  assert.equal(norm.grandFinaleTimer, 0);
+  assert.equal(norm.grandFinaleCount, 0);
+  assert.deepEqual(norm.unlockedSealIds, ['seal_first_encore']);
+  assert.equal(norm.bestSessionRevenue, 0);
+});
+
+test('v16.5 (15/20): full v16.5 state persists cleanly across JSON export/import roundtrip', () => {
+  const state = createInitialGameState();
+  setSymphonyMovement(state, 'vip_waltz');
+  state.v16_5.harmonyCharge = 88;
+  state.v16_5.grandFinaleCount = 2;
+  evaluateCathedralSeals(state);
+  const raw = exportSaveJson(state);
+  const imported = importSaveJson(raw);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.state!.v16_5.activeMovement, 'vip_waltz');
+  assert.equal(imported.state!.v16_5.harmonyCharge, 88);
+  assert.equal(imported.state!.v16_5.grandFinaleCount, 2);
+  assert.ok(imported.state!.v16_5.unlockedSealIds.includes('seal_first_encore'));
+});
+
+test('v16.5 (16/20): legacy v16.4 save without v16_5 field migrates seamlessly on import', () => {
+  const state = createInitialGameState();
+  const parsed = JSON.parse(exportSaveJson(state));
+  delete parsed.state.v16_5;
+  const imported = importSaveJson(JSON.stringify(parsed));
+  assert.equal(imported.ok, true);
+  assert.equal(imported.state!.v16_5.activeMovement, 'serene_overture');
+  assert.equal(imported.state!.v16_5.harmonyCharge, 25);
+});
+
+test('v16.5 (17/20): 1024x overclock simulation with Phantom Symphony & Grand Finale stays finite', () => {
+  let state = createInitialGameState();
+  state.speedMultiplier = 1024;
+  state.autoAssistEnabled = true;
+  state.v16_5.harmonyCharge = 95;
+  for (let i = 0; i < 40; i++) {
+    state = stepSimulation(state, 0.05);
+  }
+  assert.ok(Number.isFinite(state.v16_5.harmonyCharge));
+  assert.ok(Number.isFinite(state.v16_5.grandFinaleTimer));
+  assert.ok(state.v16_5.grandFinaleCount >= 1);
+});
+
+test('v16.5 (18/20): unlockAllContent sets harmonyCharge to 100 and unlocks all 10 Cathedral Seals', () => {
+  const state = unlockAllContent(createInitialGameState());
+  assert.equal(state.v16_5.harmonyCharge, 100);
+  assert.equal(state.v16_5.unlockedSealIds.length, 10);
+});
+
+test('v16.5 (19/20): getLiveVenuePulseTip prioritizes active crisis and full Grand Finale accurately', () => {
+  const state = createInitialGameState();
+  state.v16_5.harmonyCharge = 100;
+  assert.ok(getLiveVenuePulseTip(state).includes('[G]'));
+  state.v16_4.activeCrisis = { crisisId: 'cri_ghost_hunters', remainingSec: 25, triggeredAtSession: 1 };
+  assert.ok(getLiveVenuePulseTip(state).includes('危機'));
+});
+
+test('v16.5 (20/20): getSymphonyMovementDef falls back cleanly to serene_overture on undefined', () => {
+  assert.equal(getSymphonyMovementDef(undefined).id, 'serene_overture');
+  assert.equal(createInitialV16_5State().unlockedSealIds.length, 0);
+});
+
+// =========================================================================
+// v16.6 Phantom Overture & Rift Sentinel (24 Tests)
+// =========================================================================
+
+test('v16.6 (1/24): defines 4 Rift Bosses, 3 Midnight Schedule Presets, 3 Wing Contracts & 4 Optimize Presets', () => {
+  assert.equal(RIFT_BOSS_CATALOG.length, 4);
+  assert.equal(MIDNIGHT_SCHEDULE_PRESETS.length, 3);
+  assert.equal(WING_SYNC_CONTRACTS.length, 3);
+  assert.equal(OPTIMIZE_PRESETS.length, 4);
+});
+
+test('v16.6 (2/24): createInitialGameState initializes v16_6 cleanly', () => {
+  const st = createInitialGameState();
+  assert.ok(st.v16_6);
+  assert.equal(st.v16_6.schedule.enabled, false);
+  assert.equal(st.v16_6.activeRiftBoss, null);
+  assert.equal(st.v16_6.optimizePreset, 'balanced');
+});
+
+test('v16.6 (3/24): applySchedulePreset enables schedule and triggers 14% named synergy bonus', () => {
+  const st = createInitialGameState();
+  const res = applySchedulePreset(st, 'preset_classic_trilogy');
+  assert.equal(res.ok, true);
+  assert.equal(st.v16_6.schedule.enabled, true);
+  const syn = evaluateScheduleSynergy(st.v16_6.schedule);
+  assert.equal(syn.isNamedPreset, true);
+  assert.equal(syn.revenueBonusPct, 14);
+  assert.equal(syn.extraShards, 2);
+});
+
+test('v16.6 (4/24): custom 3-distinct-movement schedule grants 10% synergy bonus', () => {
+  const st = createInitialGameState();
+  updateMidnightSchedule(st, {
+    enabled: true,
+    act1: 'void_requiem',
+    act2: 'cyber_neon_fugue',
+    act3: 'serene_overture',
+  });
+  const syn = evaluateScheduleSynergy(st.v16_6.schedule);
+  assert.equal(syn.isSynergy, true);
+  assert.equal(syn.isNamedPreset, false);
+  assert.equal(syn.revenueBonusPct, 10);
+});
+
+test('v16.6 (5/24): tickV16_6Systems auto-transitions activeMovement through Act 1 -> Act 2 -> Act 3', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  st.venueStatus = 'running';
+  st.sessionElapsed = 20; // > 35% of 42
+  tickV16_6Systems(st, 0.5);
+  assert.equal(st.v16_6.schedule.currentAct, 2);
+  assert.equal(st.v16_5.activeMovement, 'blood_moon_concerto');
+  st.sessionElapsed = 36; // > 75% of 42
+  tickV16_6Systems(st, 0.5);
+  assert.equal(st.v16_6.schedule.currentAct, 3);
+  assert.equal(st.v16_5.activeMovement, 'void_requiem');
+});
+
+test('v16.6 (6/24): summonRiftBoss spawns valid 3D boss and prevents duplicate summon', () => {
+  const st = createInitialGameState();
+  const r1 = summonRiftBoss(st, 'hospital');
+  assert.equal(r1.ok, true);
+  assert.ok(st.v16_6.activeRiftBoss);
+  assert.equal(st.v16_6.activeRiftBoss?.hp, 3);
+  const r2 = summonRiftBoss(st, 'hospital');
+  assert.equal(r2.ok, false);
+});
+
+test('v16.6 (7/24): strikeRiftBoss deals 1 normal damage and 2 weak-skill exposed damage', () => {
+  const st = createInitialGameState();
+  summonRiftBoss(st, 'hospital');
+  const weak = st.v16_6.activeRiftBoss!.weakSkill;
+  const hit1 = strikeRiftBoss(st, weak);
+  assert.equal(hit1.ok, true);
+  assert.equal(hit1.damage, 2);
+  assert.equal(st.v16_6.activeRiftBoss?.exposed, true);
+  assert.equal(st.v16_6.activeRiftBoss?.hp, 1);
+});
+
+test('v16.6 (8/24): defeating Rift Boss awards cash, shards, harmony, showtime & permanent bonus', () => {
+  const st = createInitialGameState();
+  const cashBefore = st.cash;
+  const shardsBefore = st.v16_4.ectoplasmShards;
+  summonRiftBoss(st, 'hospital');
+  const weak = st.v16_6.activeRiftBoss!.weakSkill;
+  strikeRiftBoss(st, weak);
+  const kill = strikeRiftBoss(st);
+  assert.equal(kill.defeated, true);
+  assert.equal(st.v16_6.activeRiftBoss, null);
+  assert.equal(st.v16_6.riftBossesDefeated, 1);
+  assert.ok(st.cash > cashBefore);
+  assert.ok(st.v16_4.ectoplasmShards > shardsBefore);
+  assert.equal(getRiftSlayerRevenueBonusPct(st), 3);
+});
+
+test('v16.6 (9/24): getRiftSlayerRevenueBonusPct caps cleanly at +30%', () => {
+  const st = createInitialGameState();
+  st.v16_6.riftBossesDefeated = 25;
+  assert.equal(getRiftSlayerRevenueBonusPct(st), 30);
+});
+
+test('v16.6 (10/24): Rift Boss escapes cleanly when timeLeft reaches 0', () => {
+  const st = createInitialGameState();
+  summonRiftBoss(st, 'hospital');
+  st.v16_6.activeRiftBoss!.timeLeft = 0.2;
+  tickV16_6Systems(st, 0.5);
+  assert.equal(st.v16_6.activeRiftBoss, null);
+});
+
+test('v16.6 (11/24): autoAssistEnabled auto-strikes active Rift Boss at high speed', () => {
+  const st = createInitialGameState();
+  st.autoAssistEnabled = true;
+  summonRiftBoss(st, 'hospital');
+  st.v16_6.activeRiftBoss!.timeLeft = 36;
+  tickV16_6Systems(st, 0.5);
+  assert.equal(st.v16_6.activeRiftBoss?.exposed, true);
+  tickV16_6Systems(st, 0.5);
+  assert.equal(st.v16_6.activeRiftBoss, null);
+  assert.equal(st.v16_6.riftBossesDefeated, 1);
+});
+
+test('v16.6 (12/24): casting matching Director Skill via triggerDirectorSkill strikes active Rift Boss', () => {
+  const st = createInitialGameState();
+  summonRiftBoss(st, 'hospital');
+  const weak = st.v16_6.activeRiftBoss!.weakSkill;
+  const next = triggerDirectorSkill(st, weak);
+  assert.equal(next.v16_6.activeRiftBoss?.exposed, true);
+  assert.equal(next.v16_6.activeRiftBoss?.hp, 1);
+});
+
+test('v16.6 (13/24): selectWingContract switches active contract and allows clearing', () => {
+  const st = createInitialGameState();
+  const r1 = selectWingContract(st, 'contract_symphony_encore');
+  assert.equal(r1.ok, true);
+  assert.equal(st.v16_6.activeWingContractId, 'contract_symphony_encore');
+  const r2 = selectWingContract(st, null);
+  assert.equal(r2.ok, true);
+  assert.equal(st.v16_6.activeWingContractId, null);
+});
+
+test('v16.6 (14/24): applyV16_6SettlementEffects pays out completed Wing Sync Contract & writes breakdown', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  selectWingContract(st, 'contract_symphony_encore');
+  const dummyReport = {
+    sessionNumber: 1,
+    venueTheme: 'hospital' as const,
+    guestsServed: 10,
+    ticketRevenue: 1000,
+    operatingCost: 200,
+    netProfit: 800,
+    satisfaction: 78,
+    reputationDelta: 2,
+    autoBalanceLabel: '剛好',
+  };
+  const out = applyV16_6SettlementEffects(st, dummyReport as any);
+  assert.ok(out.ticketRevenue >= 1000 + 140 + 1450);
+  assert.equal(st.v16_6.wingContractsCompleted, 1);
+  assert.ok(st.v16_6.lastSettlementBreakdown);
+  assert.equal(st.v16_6.lastSettlementBreakdown?.baseRevenue, 1000);
+});
+
+test('v16.6 (15/24): setOptimizePreset switches presets and rejects invalid preset IDs', () => {
+  const st = createInitialGameState();
+  assert.equal(setOptimizePreset(st, 'eco').ok, true);
+  assert.equal(st.v16_6.optimizePreset, 'eco');
+  assert.equal(setOptimizePreset(st, 'invalid' as any).ok, false);
+});
+
+test('v16.6 (16/24): runSmartOptimizeWithPreset tunes movement to preset and strikes active Rift Boss', () => {
+  const st = createInitialGameState();
+  setOptimizePreset(st, 'revenue');
+  summonRiftBoss(st, 'hospital');
+  const res = runSmartOptimizeWithPreset(st);
+  assert.equal(res.nextState.v16_5.activeMovement, 'blood_moon_concerto');
+  assert.equal(res.nextState.v16_6.activeRiftBoss?.hp, 2);
+});
+
+test('v16.6 (17/24): normalizeV16_6State hardens NaN, invalid enums, out-of-bounds HP & bad contracts', () => {
+  const clean = normalizeV16_6State({
+    schedule: { enabled: 1, act1: 'fake', act2: 'vip_waltz', act3: 99, currentAct: 7 },
+    activeRiftBoss: { defId: 'boss_ward_phantom', hp: 999, maxHp: -5, timeLeft: 10, maxTime: 45, x: NaN, z: Infinity },
+    riftBossCooldown: -10,
+    riftBossesDefeated: NaN,
+    activeWingContractId: 'fake_contract',
+    optimizePreset: 'ultra_fake',
+  });
+  assert.equal(clean.schedule.act1, 'serene_overture');
+  assert.equal(clean.schedule.act2, 'vip_waltz');
+  assert.equal(clean.schedule.currentAct, 1);
+  assert.equal(clean.activeWingContractId, null);
+  assert.equal(clean.optimizePreset, 'balanced');
+  assert.ok(clean.activeRiftBoss && Number.isFinite(clean.activeRiftBoss.x));
+  assert.equal(clean.riftBossesDefeated, 0);
+});
+
+test('v16.6 (18/24): JSON save export/import roundtrip preserves full v16_6 state', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_golden_gala');
+  setOptimizePreset(st, 'reputation');
+  selectWingContract(st, 'contract_zero_lost_run');
+  summonRiftBoss(st, 'hospital');
+  st.v16_6.riftBossesDefeated = 4;
+  const json = exportSaveJson(st);
+  const loaded = importSaveJson(json);
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.state!.v16_6.schedule.enabled, true);
+  assert.equal(loaded.state!.v16_6.optimizePreset, 'reputation');
+  assert.equal(loaded.state!.v16_6.activeWingContractId, 'contract_zero_lost_run');
+  assert.equal(loaded.state!.v16_6.riftBossesDefeated, 4);
+  assert.ok(loaded.state!.v16_6.activeRiftBoss);
+});
+
+test('v16.6 (19/24): legacy v16.5 save without v16_6 field migrates cleanly on import', () => {
+  const st = createInitialGameState();
+  const raw = JSON.parse(exportSaveJson(st));
+  delete raw.state.v16_6;
+  const loaded = importSaveJson(JSON.stringify(raw));
+  assert.equal(loaded.ok, true);
+  assert.ok(loaded.state!.v16_6);
+  assert.equal(loaded.state!.v16_6.optimizePreset, 'balanced');
+});
+
+test('v16.6 (20/24): unlockAllContent populates Rift Slayer & Wing Contracts milestones', () => {
+  const st = createInitialGameState();
+  const unlocked = unlockAllContent(st);
+  assert.ok(unlocked.v16_6.riftBossesDefeated >= 5);
+  assert.ok(unlocked.v16_6.wingContractsCompleted >= 3);
+});
+
+test('v16.6 (21/24): getLiveVenuePulseTip prioritizes active Rift Boss over calm advice', () => {
+  const st = createInitialGameState();
+  summonRiftBoss(st, 'hospital');
+  const tip = getLiveVenuePulseTip(st);
+  assert.ok(tip.includes('裂隙首領'));
+});
+
+test('v16.6 (22/24): Rift Boss auto-spawns when riftBossCooldown reaches 0 during running session', () => {
+  const st = createInitialGameState();
+  st.venueStatus = 'running';
+  st.v16_6.riftBossCooldown = 0.2;
+  tickV16_6Systems(st, 0.5);
+  assert.ok(st.v16_6.activeRiftBoss);
+});
+
+test('v16.6 (23/24): schedule resets currentAct back to 1 after settlement', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_zero_wear_opus');
+  st.v16_6.schedule.currentAct = 3;
+  applyV16_6SettlementEffects(st, {
+    sessionNumber: 2,
+    venueTheme: 'hospital',
+    guestsServed: 8,
+    ticketRevenue: 600,
+    operatingCost: 150,
+    netProfit: 450,
+    satisfaction: 75,
+    reputationDelta: 1,
+    autoBalanceLabel: '剛好',
+  } as any);
+  assert.equal(st.v16_6.schedule.currentAct, 1);
+});
+
+test('v16.6 (24/24): 9-venue full unlock + 1024x overclock stress test with Schedule, Rift Boss & Finale stays finite', () => {
+  let st = unlockAllContent(createInitialGameState());
+  st.speedMultiplier = 1024;
+  st.autoAssistEnabled = true;
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  summonRiftBoss(st, 'hospital');
+  for (let i = 0; i < 40; i++) {
+    st = stepSimulation(st, 0.25);
+  }
+  assert.ok(Number.isFinite(st.cash));
+  assert.ok(Number.isFinite(st.reputation));
+  assert.ok(Number.isFinite(st.v16_5.harmonyCharge));
+  assert.ok(Number.isFinite(st.v16_6.riftBossCooldown));
+});
+
+// =========================================================================
+// v16.7 Phantom Resonance & Grand Concourse (22 Tests)
+// =========================================================================
+
+test('v16.7 (1/22): defines 6 Phantom Resonances and 8 Director Bounties', () => {
+  assert.equal(PHANTOM_RESONANCES.length, 6);
+  assert.equal(DIRECTOR_BOUNTIES.length, 8);
+});
+
+test('v16.7 (2/22): createInitialGameState initializes v16_7 cleanly', () => {
+  const st = createInitialGameState();
+  assert.ok(st.v16_7);
+  assert.deepEqual(st.v16_7.claimedBountyIds, []);
+  assert.equal(st.v16_7.peakResonanceCount, 0);
+});
+
+test('v16.7 (3/22): res_crimson_overture activates when Midnight Schedule is enabled', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  const res = computeActiveResonances(st);
+  assert.ok(res.activeIds.includes('res_crimson_overture'));
+});
+
+test('v16.7 (4/22): res_void_relic_forge activates with void_requiem movement', () => {
+  const st = createInitialGameState();
+  st.v16_5.activeMovement = 'void_requiem';
+  const res = computeActiveResonances(st);
+  assert.ok(res.activeIds.includes('res_void_relic_forge'));
+});
+
+test('v16.7 (5/22): res_rift_hunter_surge activates after 1 Rift Boss defeat', () => {
+  const st = createInitialGameState();
+  st.v16_6.riftBossesDefeated = 1;
+  const res = computeActiveResonances(st);
+  assert.ok(res.activeIds.includes('res_rift_hunter_surge'));
+});
+
+test('v16.7 (6/22): res_tri_wing_harmony activates with active Wing Contract + serene/cyber movement', () => {
+  const st = createInitialGameState();
+  selectWingContract(st, 'contract_tri_wing_pulse');
+  st.v16_5.activeMovement = 'cyber_neon_fugue';
+  const res = computeActiveResonances(st);
+  assert.ok(res.activeIds.includes('res_tri_wing_harmony'));
+});
+
+test('v16.7 (7/22): res_velvet_prestige activates with vip_waltz movement', () => {
+  const st = createInitialGameState();
+  st.v16_5.activeMovement = 'vip_waltz';
+  const res = computeActiveResonances(st);
+  assert.ok(res.activeIds.includes('res_velvet_prestige'));
+});
+
+test('v16.7 (8/22): res_cathedral_crescendo activates during Grand Finale', () => {
+  const st = createInitialGameState();
+  st.v16_5.grandFinaleTimer = 12;
+  const res = computeActiveResonances(st);
+  assert.ok(res.activeIds.includes('res_cathedral_crescendo'));
+});
+
+test('v16.7 (9/22): active resonances reduce computePowerLoad loadKw', () => {
+  const base = createInitialGameState();
+  base.v16_6.activeWingContractId = null;
+  const loadBase = computePowerLoad(base).loadKw;
+  const boosted = createInitialGameState();
+  applySchedulePreset(boosted, 'preset_classic_trilogy');
+  boosted.v16_6.riftBossesDefeated = 2;
+  boosted.v16_5.grandFinaleTimer = 10;
+  const loadBoosted = computePowerLoad(boosted).loadKw;
+  assert.ok(loadBoosted <= loadBase);
+});
+
+test('v16.7 (10/22): computeActiveResonances caps revenueBonusPct <= 32 and powerSavePct <= 15', () => {
+  const st = unlockAllContent(createInitialGameState());
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  st.v16_5.grandFinaleTimer = 15;
+  const res = computeActiveResonances(st);
+  assert.ok(res.revenueBonusPct <= 32);
+  assert.ok(res.powerSavePct <= 15);
+  assert.ok(res.activeIds.length >= 4);
+});
+
+test('v16.7 (11/22): claimDirectorBounty rejects unmet bounty cleanly', () => {
+  const st = createInitialGameState();
+  const r = claimDirectorBounty(st, 'bounty_first_rift');
+  assert.equal(r.ok, false);
+});
+
+test('v16.7 (12/22): claimDirectorBounty pays cash, shards & rep and prevents double claim', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  const cashBefore = st.cash;
+  const shardsBefore = st.v16_4.ectoplasmShards;
+  const r1 = claimDirectorBounty(st, 'bounty_first_schedule');
+  assert.equal(r1.ok, true);
+  assert.equal(st.cash, cashBefore + 650);
+  assert.equal(st.v16_4.ectoplasmShards, shardsBefore + 4);
+  const r2 = claimDirectorBounty(st, 'bounty_first_schedule');
+  assert.equal(r2.ok, false);
+});
+
+test('v16.7 (13/22): countClaimableBounties counts only ready unclaimed bounties', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  st.v16_6.riftBossesDefeated = 1;
+  assert.ok(countClaimableBounties(st) >= 2);
+});
+
+test('v16.7 (14/22): claimAllReadyBounties claims multiple ready bounties in one click', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  st.v16_6.riftBossesDefeated = 1;
+  st.v16_5.smartOptimizeCount = 1;
+  const res = claimAllReadyBounties(st);
+  assert.ok(res.claimedCount >= 3);
+  assert.equal(countClaimableBounties(st), 0);
+});
+
+test('v16.7 (15/22): claimAllReadyBounties returns 0 when none are ready', () => {
+  const st = createInitialGameState();
+  const res = claimAllReadyBounties(st);
+  assert.equal(res.claimedCount, 0);
+});
+
+test('v16.7 (16/22): applyV16_7SettlementEffects adds resonance revenue bonus and updates peakResonanceCount', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  st.v16_6.riftBossesDefeated = 2;
+  const out = applyV16_7SettlementEffects(st, {
+    sessionNumber: 1,
+    venueTheme: 'hospital',
+    guestsServed: 10,
+    ticketRevenue: 1000,
+    operatingCost: 200,
+    netProfit: 800,
+    satisfaction: 75,
+    reputationDelta: 2,
+    autoBalanceLabel: '剛好',
+  } as any);
+  assert.ok(out.ticketRevenue > 1000);
+  assert.ok(st.v16_7.peakResonanceCount >= 2);
+});
+
+test('v16.7 (17/22): normalizeV16_7State hardens NaN, fake bounty IDs & duplicate entries', () => {
+  const clean = normalizeV16_7State({
+    claimedBountyIds: ['bounty_first_rift', 'bounty_first_rift', 'fake_id', 123],
+    peakResonanceCount: 999,
+    totalBountyCashEarned: -500,
+  });
+  assert.deepEqual(clean.claimedBountyIds, ['bounty_first_rift']);
+  assert.equal(clean.peakResonanceCount, 6);
+  assert.equal(clean.totalBountyCashEarned, 0);
+});
+
+test('v16.7 (18/22): JSON save export/import preserves full v16_7 state', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  claimDirectorBounty(st, 'bounty_first_schedule');
+  st.v16_7.peakResonanceCount = 4;
+  const loaded = importSaveJson(exportSaveJson(st));
+  assert.equal(loaded.ok, true);
+  assert.ok(loaded.state!.v16_7.claimedBountyIds.includes('bounty_first_schedule'));
+  assert.equal(loaded.state!.v16_7.peakResonanceCount, 4);
+});
+
+test('v16.7 (19/22): legacy v16.6 save without v16_7 field migrates cleanly', () => {
+  const st = createInitialGameState();
+  const raw = JSON.parse(exportSaveJson(st));
+  delete raw.state.v16_7;
+  const loaded = importSaveJson(JSON.stringify(raw));
+  assert.equal(loaded.ok, true);
+  assert.deepEqual(loaded.state!.v16_7.claimedBountyIds, []);
+});
+
+test('v16.7 (20/22): unlockAllContent populates all 8 Director Bounties & peakResonanceCount 6', () => {
+  const st = unlockAllContent(createInitialGameState());
+  assert.equal(st.v16_7.claimedBountyIds.length, 8);
+  assert.equal(st.v16_7.peakResonanceCount, 6);
+});
+
+test('v16.7 (21/22): bounty_triple_resonance unlocks when 3+ resonances are simultaneously active', () => {
+  const st = createInitialGameState();
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  st.v16_6.riftBossesDefeated = 1;
+  st.v16_5.grandFinaleTimer = 10;
+  const r = claimDirectorBounty(st, 'bounty_triple_resonance');
+  assert.equal(r.ok, true);
+});
+
+test('v16.7 (22/22): 1024x overclock simulation with active Resonances & Bounties stays 100% finite', () => {
+  let st = unlockAllContent(createInitialGameState());
+  st.speedMultiplier = 1024;
+  st.autoAssistEnabled = true;
+  applySchedulePreset(st, 'preset_classic_trilogy');
+  for (let i = 0; i < 30; i++) {
+    st = stepSimulation(st, 0.25);
+  }
+  assert.ok(Number.isFinite(st.cash));
+  assert.ok(Number.isFinite(st.reputation));
+  assert.ok(Number.isFinite(st.v16_7.totalBountyCashEarned));
+});
+
+// =========================================================================
+// v16.8 Phantom Prestige & Nocturne Arcade (24 Tests)
+// =========================================================================
+
+test('v16.8 (1/24): defines 5 Nocturne Festivals and 8 Empire Legend Rank tiers', () => {
+  assert.equal(NOCTURNE_FESTIVALS.length, 5);
+  assert.equal(LEGEND_RANK_TIERS.length, 8);
+});
+
+test('v16.8 (2/24): createInitialGameState initializes v16_8 cleanly', () => {
+  const st = createInitialGameState();
+  assert.ok(st.v16_8);
+  assert.equal(st.v16_8.activeFestival, 'fest_standard_night');
+  assert.equal(st.v16_8.overdriveTimer, 0);
+  assert.equal(st.v16_8.overdriveCount, 0);
+});
+
+test('v16.8 (3/24): setNocturneFestival switches to unlocked festivals cleanly', () => {
+  const st = createInitialGameState();
+  const r = setNocturneFestival(st, 'fest_crimson_masquerade');
+  assert.equal(r.ok, true);
+  assert.equal(st.v16_8.activeFestival, 'fest_crimson_masquerade');
+});
+
+test('v16.8 (4/24): fest_director_gala enforces 2+ venues or 1+ rift boss gate', () => {
+  const st = createInitialGameState();
+  assert.equal(canSelectFestival(st, 'fest_director_gala').ok, false);
+  st.v16_6.riftBossesDefeated = 1;
+  assert.equal(canSelectFestival(st, 'fest_director_gala').ok, true);
+  assert.equal(setNocturneFestival(st, 'fest_director_gala').ok, true);
+});
+
+test('v16.8 (5/24): setNocturneFestival rejects invalid festival IDs', () => {
+  const st = createInitialGameState();
+  assert.equal(setNocturneFestival(st, 'fake_fest' as any).ok, false);
+});
+
+test('v16.8 (6/24): fest_neon_cyber_rave reduces computePowerLoad loadKw', () => {
+  const base = createInitialGameState();
+  const loadBase = computePowerLoad(base).loadKw;
+  const rave = createInitialGameState();
+  setNocturneFestival(rave, 'fest_neon_cyber_rave');
+  const loadRave = computePowerLoad(rave).loadKw;
+  assert.ok(loadRave <= loadBase);
+});
+
+test('v16.8 (7/24): triggerPhantomOverdrive rejects when shards < OVERDRIVE_SHARD_COST', () => {
+  const st = createInitialGameState();
+  st.v16_4.ectoplasmShards = OVERDRIVE_SHARD_COST - 1;
+  const r = triggerPhantomOverdrive(st);
+  assert.equal(r.ok, false);
+  assert.equal(st.v16_8.overdriveTimer, 0);
+});
+
+test('v16.8 (8/24): triggerPhantomOverdrive deducts 6 shards, sets 24s timer & boosts harmony + showtime', () => {
+  const st = createInitialGameState();
+  st.v16_4.ectoplasmShards = 10;
+  const harmBefore = st.v16_5.harmonyCharge;
+  const r = triggerPhantomOverdrive(st);
+  assert.equal(r.ok, true);
+  assert.equal(st.v16_4.ectoplasmShards, 10 - OVERDRIVE_SHARD_COST);
+  assert.equal(st.v16_8.overdriveTimer, OVERDRIVE_DURATION_SEC);
+  assert.equal(st.v16_8.overdriveCount, 1);
+  assert.ok(st.v16_5.harmonyCharge >= harmBefore + 15);
+  assert.ok(st.v16_4.showtimeChain >= 2);
+});
+
+test('v16.8 (9/24): triggerPhantomOverdrive prevents double activation while active', () => {
+  const st = createInitialGameState();
+  st.v16_4.ectoplasmShards = 20;
+  assert.equal(triggerPhantomOverdrive(st).ok, true);
+  assert.equal(triggerPhantomOverdrive(st).ok, false);
+});
+
+test('v16.8 (10/24): tickV16_8Systems ticks down overdriveTimer and trickles harmony while running', () => {
+  const st = createInitialGameState();
+  st.venueStatus = 'running';
+  st.v16_4.ectoplasmShards = 10;
+  triggerPhantomOverdrive(st);
+  const harmBefore = st.v16_5.harmonyCharge;
+  tickV16_8Systems(st, 2.0);
+  assert.equal(st.v16_8.overdriveTimer, OVERDRIVE_DURATION_SEC - 2.0);
+  assert.ok(st.v16_5.harmonyCharge > harmBefore);
+});
+
+test('v16.8 (11/24): fest_crimson_masquerade trickles harmony while running', () => {
+  const st = createInitialGameState();
+  st.venueStatus = 'running';
+  setNocturneFestival(st, 'fest_crimson_masquerade');
+  const harmBefore = st.v16_5.harmonyCharge;
+  tickV16_8Systems(st, 2.0);
+  assert.ok(st.v16_5.harmonyCharge > harmBefore);
+});
+
+test('v16.8 (12/24): computeEmpireLegendRank starts at Rank 1 見習館長 on fresh state', () => {
+  const st = createInitialGameState();
+  const rank = computeEmpireLegendRank(st);
+  assert.equal(rank.rankIndex, 1);
+  assert.equal(rank.title, '見習館長');
+  assert.equal(rank.revenueBonusPct, 0);
+});
+
+test('v16.8 (13/24): computeEmpireLegendRank climbs to Rank 8 永夜傳奇帝王 on full unlock', () => {
+  const st = unlockAllContent(createInitialGameState());
+  const rank = computeEmpireLegendRank(st);
+  assert.equal(rank.rankIndex, 8);
+  assert.equal(rank.title, '永夜傳奇帝王');
+  assert.equal(rank.revenueBonusPct, 14);
+  assert.equal(rank.nextScore, null);
+});
+
+test('v16.8 (14/24): applyV16_8SettlementEffects applies overdrive +40% and festival revenue bonuses', () => {
+  const st = createInitialGameState();
+  setNocturneFestival(st, 'fest_crimson_masquerade');
+  st.v16_8.overdriveTimer = 15;
+  const out = applyV16_8SettlementEffects(st, {
+    sessionNumber: 1,
+    venueTheme: 'hospital',
+    guestsServed: 10,
+    ticketRevenue: 1000,
+    operatingCost: 200,
+    netProfit: 800,
+    satisfaction: 75,
+    reputationDelta: 2,
+    autoBalanceLabel: '剛好',
+  } as any);
+  assert.ok(out.ticketRevenue >= 1540);
+  assert.equal(st.v16_8.festivalSessionsCompleted, 1);
+});
+
+test('v16.8 (15/24): fest_occult_seance grants +3 Ectoplasm Shards on non-forced settlement', () => {
+  const st = createInitialGameState();
+  setNocturneFestival(st, 'fest_occult_seance');
+  const shardsBefore = st.v16_4.ectoplasmShards;
+  applyV16_8SettlementEffects(st, {
+    sessionNumber: 1,
+    venueTheme: 'hospital',
+    guestsServed: 8,
+    ticketRevenue: 600,
+    operatingCost: 150,
+    netProfit: 450,
+    satisfaction: 70,
+    reputationDelta: 1,
+    autoBalanceLabel: '剛好',
+    wasForcedStop: false,
+  } as any);
+  assert.equal(st.v16_4.ectoplasmShards, shardsBefore + 3);
+});
+
+test('v16.8 (16/24): forced stop does not award extra seance shards or festival session count', () => {
+  const st = createInitialGameState();
+  setNocturneFestival(st, 'fest_occult_seance');
+  const shardsBefore = st.v16_4.ectoplasmShards;
+  applyV16_8SettlementEffects(st, {
+    sessionNumber: 1,
+    venueTheme: 'hospital',
+    guestsServed: 3,
+    ticketRevenue: 200,
+    operatingCost: 100,
+    netProfit: 100,
+    satisfaction: 40,
+    reputationDelta: -2,
+    autoBalanceLabel: '太卡',
+    wasForcedStop: true,
+  } as any);
+  assert.equal(st.v16_4.ectoplasmShards, shardsBefore);
+  assert.equal(st.v16_8.festivalSessionsCompleted, 0);
+});
+
+test('v16.8 (17/24): normalizeV16_8State hardens NaN, invalid festival & negative timers', () => {
+  const clean = normalizeV16_8State({
+    activeFestival: 'nonexistent',
+    overdriveTimer: -20,
+    overdriveCount: NaN,
+    festivalSessionsCompleted: 'abc',
+  });
+  assert.equal(clean.activeFestival, 'fest_standard_night');
+  assert.equal(clean.overdriveTimer, 0);
+  assert.equal(clean.overdriveCount, 0);
+  assert.equal(clean.festivalSessionsCompleted, 0);
+});
+
+test('v16.8 (18/24): normalizeV16_8State clamps excessive overdriveTimer cleanly', () => {
+  const clean = normalizeV16_8State({ overdriveTimer: 9999 });
+  assert.equal(clean.overdriveTimer, 40);
+});
+
+test('v16.8 (19/24): JSON save export/import preserves full v16_8 state', () => {
+  const st = createInitialGameState();
+  setNocturneFestival(st, 'fest_neon_cyber_rave');
+  st.v16_4.ectoplasmShards = 12;
+  triggerPhantomOverdrive(st);
+  st.v16_8.festivalSessionsCompleted = 3;
+  const loaded = importSaveJson(exportSaveJson(st));
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.state!.v16_8.activeFestival, 'fest_neon_cyber_rave');
+  assert.equal(loaded.state!.v16_8.overdriveCount, 1);
+  assert.equal(loaded.state!.v16_8.festivalSessionsCompleted, 3);
+  assert.ok(loaded.state!.v16_8.overdriveTimer > 0);
+});
+
+test('v16.8 (20/24): legacy v16.7 save without v16_8 field migrates cleanly', () => {
+  const st = createInitialGameState();
+  const raw = JSON.parse(exportSaveJson(st));
+  delete raw.state.v16_8;
+  const loaded = importSaveJson(JSON.stringify(raw));
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.state!.v16_8.activeFestival, 'fest_standard_night');
+});
+
+test('v16.8 (21/24): getNocturneFestivalDef falls back cleanly on undefined', () => {
+  const def = getNocturneFestivalDef(undefined);
+  assert.equal(def.id, 'fest_standard_night');
+});
+
+test('v16.8 (22/24): unlockAllContent populates overdriveCount & festivalSessionsCompleted', () => {
+  const st = unlockAllContent(createInitialGameState());
+  assert.ok(st.v16_8.overdriveCount >= 3);
+  assert.ok(st.v16_8.festivalSessionsCompleted >= 5);
+});
+
+test('v16.8 (23/24): Legend Rank revenue bonus scales with intermediate progression', () => {
+  const st = createInitialGameState();
+  st.v16_6.riftBossesDefeated = 2; // 8 pts
+  st.v16_5.unlockedSealIds = ['seal_first_encore', 'seal_showtime_6']; // 6 pts -> 14 pts -> Rank 3
+  const rank = computeEmpireLegendRank(st);
+  assert.ok(rank.rankIndex >= 3);
+  assert.ok(rank.revenueBonusPct >= 4);
+});
+
+test('v16.8 (24/24): 9-venue 1024x overclock stress test with Festival, Overdrive, Schedule & Resonances stays finite', () => {
+  let st = unlockAllContent(createInitialGameState());
+  st.speedMultiplier = 1024;
+  st.autoAssistEnabled = true;
+  setNocturneFestival(st, 'fest_director_gala');
+  triggerPhantomOverdrive(st);
+  for (let i = 0; i < 30; i++) {
+    st = stepSimulation(st, 0.25);
+  }
+  assert.ok(Number.isFinite(st.cash));
+  assert.ok(Number.isFinite(st.reputation));
+  assert.ok(Number.isFinite(st.v16_8.overdriveTimer));
+});
+
+// =========================================================================
+// v16.9 Grand Atelier — 3D Architectural & Articulated Model Tests
+// =========================================================================
+
+test('v16.9 (1/6): buildV16_9GrandAtelierModels attaches Hub Atelier and all 8 venue centerpieces', () => {
+  const targets = {
+    hospitalRoot: new THREE.Group(),
+    morgueRoot: new THREE.Group(),
+    manorRoot: new THREE.Group(),
+    labRoot: new THREE.Group(),
+    cinemaRoot: new THREE.Group(),
+    subwayRoot: new THREE.Group(),
+    cruiseRoot: new THREE.Group(),
+    observatoryRoot: new THREE.Group(),
+    amusementRoot: new THREE.Group(),
+  };
+  const rig = buildV16_9GrandAtelierModels(targets);
+  assert.ok(targets.hospitalRoot.getObjectByName('v16_9_hub_grand_atelier'));
+  assert.ok(targets.morgueRoot.getObjectByName('v16_9_morgue_cryo_tank'));
+  assert.ok(targets.manorRoot.getObjectByName('v16_9_manor_grandfather_clock'));
+  assert.ok(targets.labRoot.getObjectByName('v16_9_lab_tesla_reactor'));
+  assert.ok(targets.cinemaRoot.getObjectByName('v16_9_cinema_projector'));
+  assert.ok(targets.subwayRoot.getObjectByName('v16_9_subway_semaphore'));
+  assert.ok(targets.cruiseRoot.getObjectByName('v16_9_cruise_nautical_helm'));
+  assert.ok(targets.observatoryRoot.getObjectByName('v16_9_observatory_orrery'));
+  assert.ok(targets.amusementRoot.getObjectByName('v16_9_amusement_carousel'));
+  rig.dispose();
+});
+
+test('v16.9 (2/6): Hub Grand Atelier contains substantial multi-part architectural geometry', () => {
+  const targets = {
+    hospitalRoot: new THREE.Group(),
+    morgueRoot: new THREE.Group(),
+    manorRoot: new THREE.Group(),
+    labRoot: new THREE.Group(),
+    cinemaRoot: new THREE.Group(),
+    subwayRoot: new THREE.Group(),
+    cruiseRoot: new THREE.Group(),
+    observatoryRoot: new THREE.Group(),
+    amusementRoot: new THREE.Group(),
+  };
+  const rig = buildV16_9GrandAtelierModels(targets);
+  let meshCount = 0;
+  targets.hospitalRoot.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) meshCount++;
+  });
+  assert.ok(meshCount >= 65, `Expected >= 65 meshes in Hub Atelier, got ${meshCount}`);
+  rig.dispose();
+});
+
+test('v16.9 (3/6): All 8 expansion venue centerpieces have multi-part sculpted meshes', () => {
+  const targets = {
+    hospitalRoot: new THREE.Group(),
+    morgueRoot: new THREE.Group(),
+    manorRoot: new THREE.Group(),
+    labRoot: new THREE.Group(),
+    cinemaRoot: new THREE.Group(),
+    subwayRoot: new THREE.Group(),
+    cruiseRoot: new THREE.Group(),
+    observatoryRoot: new THREE.Group(),
+    amusementRoot: new THREE.Group(),
+  };
+  const rig = buildV16_9GrandAtelierModels(targets);
+  const roots = [
+    targets.morgueRoot, targets.manorRoot, targets.labRoot, targets.cinemaRoot,
+    targets.subwayRoot, targets.cruiseRoot, targets.observatoryRoot, targets.amusementRoot,
+  ];
+  for (const r of roots) {
+    let meshes = 0;
+    r.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes++; });
+    assert.ok(meshes >= 5, `Expected >= 5 meshes in venue centerpiece, got ${meshes}`);
+  }
+  rig.dispose();
+});
+
+test('v16.9 (4/6): update() animates smoothly across normal and Phantom Overdrive states', () => {
+  const targets = {
+    hospitalRoot: new THREE.Group(),
+    morgueRoot: new THREE.Group(),
+    manorRoot: new THREE.Group(),
+    labRoot: new THREE.Group(),
+    cinemaRoot: new THREE.Group(),
+    subwayRoot: new THREE.Group(),
+    cruiseRoot: new THREE.Group(),
+    observatoryRoot: new THREE.Group(),
+    amusementRoot: new THREE.Group(),
+  };
+  const rig = buildV16_9GrandAtelierModels(targets);
+  const st = createInitialGameState();
+  for (let t = 0; t < 10; t++) {
+    rig.update(t * 0.5, st);
+  }
+  st.v16_8.overdriveTimer = 20;
+  for (let t = 10; t < 20; t++) {
+    rig.update(t * 0.5, st);
+  }
+  rig.dispose();
+});
+
+test('v16.9 (5/6): update() syncs cleanly across all Nocturne Festival color themes', () => {
+  const targets = {
+    hospitalRoot: new THREE.Group(),
+    morgueRoot: new THREE.Group(),
+    manorRoot: new THREE.Group(),
+    labRoot: new THREE.Group(),
+    cinemaRoot: new THREE.Group(),
+    subwayRoot: new THREE.Group(),
+    cruiseRoot: new THREE.Group(),
+    observatoryRoot: new THREE.Group(),
+    amusementRoot: new THREE.Group(),
+  };
+  const rig = buildV16_9GrandAtelierModels(targets);
+  const st = createInitialGameState();
+  for (const fid of ['fest_standard_night', 'fest_crimson_masquerade', 'fest_neon_cyber_rave', 'fest_occult_seance', 'fest_director_gala'] as const) {
+    st.v16_8.activeFestival = fid;
+    rig.update(2.5, st);
+  }
+  rig.dispose();
+});
+
+test('v16.9 (6/6): dispose() removes all created 3D groups from every target root', () => {
+  const targets = {
+    hospitalRoot: new THREE.Group(),
+    morgueRoot: new THREE.Group(),
+    manorRoot: new THREE.Group(),
+    labRoot: new THREE.Group(),
+    cinemaRoot: new THREE.Group(),
+    subwayRoot: new THREE.Group(),
+    cruiseRoot: new THREE.Group(),
+    observatoryRoot: new THREE.Group(),
+    amusementRoot: new THREE.Group(),
+  };
+  const rig = buildV16_9GrandAtelierModels(targets);
+  rig.dispose();
+  for (const root of Object.values(targets)) {
+    assert.strictEqual(root.children.length, 0);
+  }
+});
+
+test('v16.9 (7/7): createTestBuildUnlockedState unlocks all 9 venues, 16 codex, 12 relics, 10 seals & test funds', () => {
+  const st = createTestBuildUnlockedState();
+  assert.strictEqual(st.unlockedVenues.length, 9);
+  assert.ok(st.cash >= 999999);
+  assert.strictEqual(st.reputation, 100);
+  assert.strictEqual(st.v16_2.codexUnlockedIds.length, 16);
+  assert.strictEqual(st.v16_4.forgedRelicIds.length, 12);
+  assert.ok(st.v16_4.ectoplasmShards >= 999);
+  assert.strictEqual(st.v16_5.unlockedSealIds.length, 10);
+});

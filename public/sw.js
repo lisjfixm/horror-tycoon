@@ -1,5 +1,5 @@
 // 版本號隨發版遞增；activate 會清除所有與本快取名稱不同的舊快取。
-const CACHE_VERSION = 'v15';
+const CACHE_VERSION = 'v16.9';
 const CACHE_NAME = `haunt-tycoon-${CACHE_VERSION}-assets`;
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
 

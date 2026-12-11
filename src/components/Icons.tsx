@@ -2,6 +2,7 @@ import React from 'react';
 
 interface IconProps {
   className?: string;
+  style?: React.CSSProperties;
 }
 
 /** Custom SVG Title Emblem for 驚魂館 TYCOON — clinical hospital corridor & cross architectural mark */
@@ -290,6 +291,60 @@ export function IconRadio({ className = 'w-4 h-4' }: IconProps) {
       <line x1="10" y1="12" x2="14" y2="12" />
       <line x1="10" y1="15" x2="14" y2="15" />
       <circle cx="12" cy="18.2" r="1.1" />
+    </svg>
+  );
+}
+
+export function IconFlame({ className = 'w-4 h-4', style }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} style={style} aria-hidden="true">
+      <path d="M12 22c4.4 0 7-3 7-7 0-3.2-2-5.8-4.2-8.2-.7-.8-1.4-1.6-1.8-2.8-1.5 1.3-2.5 3.2-2.6 5.2-1.1-.7-1.9-1.8-2.2-3C6.2 8.2 5 11.1 5 14.5 5 18.8 7.8 22 12 22z" />
+    </svg>
+  );
+}
+
+export function IconCinema({ className = 'w-4 h-4', style }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} style={style} aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <polygon points="10 8 16 12 10 16 10 8" />
+    </svg>
+  );
+}
+
+export function IconCrown({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M2 18h20l-2-11-5 4-3-6-3 6-5-4-2 11z" />
+      <line x1="4" y1="21" x2="20" y2="21" />
+    </svg>
+  );
+}
+
+export function IconSpark({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z" />
+    </svg>
+  );
+}
+
+export function IconCube({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+      <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+      <line x1="12" y1="22.08" x2="12" y2="12" />
+    </svg>
+  );
+}
+
+export function IconLayers({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <polygon points="12 2 2 7 12 12 22 7 12 2" />
+      <polyline points="2 17 12 22 22 17" />
+      <polyline points="2 12 12 17 22 12" />
     </svg>
   );
 }

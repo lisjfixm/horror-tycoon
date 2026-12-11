@@ -195,6 +195,23 @@ export function buildHospitalBed(mats: SharedMaterials, hasCurtain = true): THRE
     g.add(curtain);
   }
 
+  // v16.2: Headboard tubular vertical balusters & footboard patient chart clipboard
+  const balusterGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.46, 6);
+  for (const bx of [-0.32, -0.11, 0.11, 0.32]) {
+    const b = new THREE.Mesh(balusterGeo, mats.chromeMetal);
+    b.position.set(bx, 0.82, -0.96);
+    g.add(b);
+  }
+  const chartBoard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.31, 0.02), mats.agedWood);
+  chartBoard.position.set(0.18, 0.72, 1.0);
+  g.add(chartBoard);
+  const chartPaper = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.25, 0.012), mats.paperSheet);
+  chartPaper.position.set(0.18, 0.72, 1.015);
+  g.add(chartPaper);
+  const chartClip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.035, 0.024), mats.chromeMetal);
+  chartClip.position.set(0.18, 0.86, 1.018);
+  g.add(chartClip);
+
   addShadowDisc(g, mats.contactShadow, 1.15);
   return g;
 }
@@ -256,6 +273,30 @@ export function buildWheelchair(mats: SharedMaterials): THREE.Group {
   const foot = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.16), mats.darkSteel);
   foot.position.set(0, 0.18, 0.38);
   g.add(foot);
+
+  // v16.2: Radial wire spokes on rear wheels, rubber push handgrips & folding X-brace
+  const spokeGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.6, 5);
+  for (const side of [-0.32, 0.32]) {
+    for (let k = 0; k < 4; k++) {
+      const spoke = new THREE.Mesh(spokeGeo, mats.chromeMetal);
+      spoke.position.set(side, 0.34, -0.08);
+      spoke.rotation.x = (k * Math.PI) / 4;
+      g.add(spoke);
+    }
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.12, 8), mats.darkSteel);
+    grip.rotation.x = Math.PI / 2;
+    grip.position.set(side, 1.12, -0.28);
+    g.add(grip);
+  }
+  const braceGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.56, 6);
+  const braceA = new THREE.Mesh(braceGeo, mats.rustMetal);
+  braceA.position.set(0, 0.32, 0.02);
+  braceA.rotation.z = 0.78;
+  g.add(braceA);
+  const braceB = new THREE.Mesh(braceGeo, mats.rustMetal);
+  braceB.position.set(0, 0.32, 0.02);
+  braceB.rotation.z = -0.78;
+  g.add(braceB);
 
   addShadowDisc(g, mats.contactShadow, 0.58);
   return g;
@@ -1042,100 +1083,224 @@ export function buildGuestActor(
   hairColor: number,
   hasFlashlight: boolean,
   mats: SharedMaterials,
+  specialRole?: string,
 ): GuestRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.82, metalness: 0.02 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.86, metalness: 0.02 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.9, metalness: 0.0 });
+  const ownedGeos: THREE.BufferGeometry[] = [];
+  const ownedMats: THREE.Material[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => { ownedGeos.push(g); return g; };
+  const trackMat = <T extends THREE.Material>(m: T): T => { ownedMats.push(m); return m; };
 
-  const legGeo = new THREE.CapsuleGeometry(0.068, 0.42, 4, 8);
+  const isVip = specialRole === 'vip';
+  const shirtMat = trackMat(new THREE.MeshStandardMaterial({
+    color: isVip ? 0x1e2430 : shirtColor,
+    roughness: isVip ? 0.45 : 0.78,
+    metalness: isVip ? 0.18 : 0.04,
+  }));
+  const pantsMat = trackMat(new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.85, metalness: 0.02 }));
+  const hairMat = trackMat(new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.88, metalness: 0.02 }));
+  const shoeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x181c20, roughness: 0.65, metalness: 0.1 }));
+
+  // Articulated legs with sculpted sneakers/shoes
+  const legGeo = trackGeo(new THREE.CapsuleGeometry(0.066, 0.4, 5, 10));
+  const shoeGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.07, 0.2));
   const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-  leftLeg.position.set(-0.095, 0.32, 0);
+  leftLeg.position.set(-0.095, 0.34, 0);
   leftLeg.castShadow = true;
+  const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
+  leftShoe.position.set(0, -0.25, 0.04);
+  leftLeg.add(leftShoe);
   bodyGroup.add(leftLeg);
 
   const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-  rightLeg.position.set(0.095, 0.32, 0);
+  rightLeg.position.set(0.095, 0.34, 0);
   rightLeg.castShadow = true;
+  const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
+  rightShoe.position.set(0, -0.25, 0.04);
+  rightLeg.add(rightShoe);
   bodyGroup.add(rightLeg);
 
-  const torsoGeo = new THREE.BoxGeometry(0.36, 0.52, 0.22);
+  // Sculpted tapered torso + jacket collar + waist belt
+  const torsoGeo = trackGeo(new THREE.CylinderGeometry(0.19, 0.155, 0.52, 10));
   const torso = new THREE.Mesh(torsoGeo, shirtMat);
+  torso.scale.set(1.05, 1.0, 0.66);
   torso.position.set(0, 0.84, 0);
   torso.castShadow = true;
   bodyGroup.add(torso);
 
+  const beltGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.06, 0.23));
+  const belt = new THREE.Mesh(beltGeo, mats.darkSteel);
+  belt.position.set(0, 0.59, 0);
+  bodyGroup.add(belt);
+
+  const buckleGeo = trackGeo(new THREE.BoxGeometry(0.06, 0.05, 0.03));
+  const buckle = new THREE.Mesh(buckleGeo, isVip ? mats.warmEmissive : mats.chromeMetal);
+  buckle.position.set(0, 0.59, 0.12);
+  bodyGroup.add(buckle);
+
+  const collarGeo = trackGeo(new THREE.TorusGeometry(0.105, 0.025, 6, 12));
+  const collar = new THREE.Mesh(collarGeo, isVip ? mats.warmEmissive : mats.darkSteel);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(0, 1.1, 0);
+  bodyGroup.add(collar);
+
+  const neckGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.058, 0.1, 8));
+  const neck = new THREE.Mesh(neckGeo, mats.skinTone);
+  neck.position.set(0, 1.14, 0);
+  bodyGroup.add(neck);
+
   // Visitor pass badge hung on chest
-  const passGeo = new THREE.BoxGeometry(0.09, 0.12, 0.02);
-  const pass = new THREE.Mesh(passGeo, mats.paperSheet);
-  pass.position.set(0.07, 0.9, 0.115);
+  const passGeo = trackGeo(new THREE.BoxGeometry(0.085, 0.11, 0.018));
+  const pass = new THREE.Mesh(passGeo, isVip ? mats.warmEmissive : mats.paperSheet);
+  pass.position.set(0.075, 0.9, 0.13);
   bodyGroup.add(pass);
 
-  const armGeo = new THREE.CapsuleGeometry(0.052, 0.36, 4, 8);
+  // Articulated arms with shoulder caps
+  const armGeo = trackGeo(new THREE.CapsuleGeometry(0.05, 0.36, 5, 10));
   const leftArm = new THREE.Mesh(armGeo, shirtMat);
-  leftArm.position.set(-0.24, 0.82, 0);
+  leftArm.position.set(-0.235, 0.84, 0);
+  leftArm.castShadow = true;
   bodyGroup.add(leftArm);
 
   const rightArm = new THREE.Mesh(armGeo, shirtMat);
-  rightArm.position.set(0.24, 0.82, 0.04);
-  let torchGeo: THREE.CylinderGeometry | null = null;
+  rightArm.position.set(0.235, 0.84, 0.03);
+  rightArm.castShadow = true;
   if (hasFlashlight) {
-    torchGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.14, 8);
+    const torchGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.026, 0.15, 8));
     const torch = new THREE.Mesh(torchGeo, mats.darkSteel);
     torch.rotation.x = Math.PI / 2;
     torch.position.set(0, -0.18, 0.08);
+    const lensGeo = trackGeo(new THREE.CircleGeometry(0.022, 8));
+    const lens = new THREE.Mesh(lensGeo, mats.coldFluorescent);
+    lens.position.set(0, 0.078, 0);
+    lens.rotation.x = -Math.PI / 2;
+    torch.add(lens);
     rightArm.add(torch);
   }
   bodyGroup.add(rightArm);
 
+  // v16.2: Role-specific 3D gear accessories (zero clutter, crisp silhouette)
+  if (specialRole === 'streamer') {
+    // Extendable selfie stick + glowing circular LED ring-light
+    const stickGeo = trackGeo(new THREE.CylinderGeometry(0.01, 0.012, 0.42, 6));
+    const stick = new THREE.Mesh(stickGeo, mats.chromeMetal);
+    stick.position.set(0, -0.05, 0.24);
+    stick.rotation.x = 0.55;
+    leftArm.add(stick);
+    const ringGeo = trackGeo(new THREE.TorusGeometry(0.085, 0.016, 8, 16));
+    const ringMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xe9d5ff,
+      emissive: 0xc084fc,
+      emissiveIntensity: 1.8,
+      roughness: 0.2,
+    }));
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(0, 0.21, 0);
+    stick.add(ring);
+  } else if (specialRole === 'medium') {
+    // Floating mystical brass talisman lantern
+    const lanternGeo = trackGeo(new THREE.OctahedronGeometry(0.085, 0));
+    const lanternMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0x6ee7b7,
+      emissive: 0x34d399,
+      emissiveIntensity: 1.5,
+      roughness: 0.25,
+    }));
+    const lantern = new THREE.Mesh(lanternGeo, lanternMat);
+    lantern.position.set(-0.32, 1.28, 0.16);
+    bodyGroup.add(lantern);
+  } else if (specialRole === 'reporter') {
+    // DSLR camera slung on chest
+    const camBodyGeo = trackGeo(new THREE.BoxGeometry(0.13, 0.085, 0.07));
+    const camBody = new THREE.Mesh(camBodyGeo, mats.darkSteel);
+    camBody.position.set(-0.02, 0.84, 0.155);
+    const lensGeo = trackGeo(new THREE.CylinderGeometry(0.028, 0.032, 0.075, 10));
+    const camLens = new THREE.Mesh(lensGeo, mats.chromeMetal);
+    camLens.rotation.x = Math.PI / 2;
+    camLens.position.set(0, 0, 0.055);
+    camBody.add(camLens);
+    bodyGroup.add(camBody);
+  } else if (specialRole === 'student') {
+    // Sculpted dual-strap backpack
+    const packGeo = trackGeo(new THREE.BoxGeometry(0.27, 0.34, 0.14));
+    const packMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x264653, roughness: 0.85 }));
+    const pack = new THREE.Mesh(packGeo, packMat);
+    pack.position.set(0, 0.86, -0.17);
+    pack.castShadow = true;
+    bodyGroup.add(pack);
+  } else if (specialRole === 'vip') {
+    // Hovering subtle gold VIP diamond crest
+    const crestGeo = trackGeo(new THREE.OctahedronGeometry(0.065, 0));
+    const crestMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xfde68a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.4,
+      metalness: 0.6,
+      roughness: 0.2,
+    }));
+    const crest = new THREE.Mesh(crestGeo, crestMat);
+    crest.position.set(0, 1.62, 0);
+    bodyGroup.add(crest);
+  }
+
   // Articulated Head + Hair cap group
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.26, 0);
-  const headGeo = new THREE.SphereGeometry(0.145, 12, 10);
+  headGroup.position.set(0, 1.29, 0);
+  const headGeo = trackGeo(new THREE.SphereGeometry(0.142, 14, 12));
   const head = new THREE.Mesh(headGeo, mats.skinTone);
   head.castShadow = true;
   headGroup.add(head);
 
-  const hairGeo = new THREE.SphereGeometry(0.152, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58);
-  const hair = new THREE.Mesh(
-    hairGeo,
-    hairMat,
-  );
-  hair.position.set(0, 0.015, -0.01);
+  const hairGeo = trackGeo(new THREE.SphereGeometry(0.151, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6));
+  const hair = new THREE.Mesh(hairGeo, hairMat);
+  hair.position.set(0, 0.018, -0.012);
   headGroup.add(hair);
   bodyGroup.add(headGroup);
 
-  // Subtle volumetric flashlight cone
-  const coneMat = new THREE.MeshBasicMaterial({
+  // Dual-layer volumetric flashlight cone (outer haze + bright inner core)
+  const coneMat = trackMat(new THREE.MeshBasicMaterial({
     color: 0xdff7ec,
     transparent: true,
-    opacity: hasFlashlight ? 0.11 : 0,
+    opacity: hasFlashlight ? 0.12 : 0,
     depthWrite: false,
     side: THREE.DoubleSide,
-  });
-  const coneGeo = new THREE.ConeGeometry(0.55, 2.3, 12, 1, true);
+  }));
+  const coneGeo = trackGeo(new THREE.ConeGeometry(0.56, 2.35, 14, 1, true));
   const flashCone = new THREE.Mesh(coneGeo, coneMat);
   flashCone.rotation.x = -Math.PI / 2;
-  flashCone.position.set(0.22, 0.82, 1.3);
+  flashCone.position.set(0.22, 0.84, 1.32);
+  if (hasFlashlight) {
+    const innerConeGeo = trackGeo(new THREE.ConeGeometry(0.24, 1.8, 10, 1, true));
+    const innerConeMat = trackMat(new THREE.MeshBasicMaterial({
+      color: 0xf4fffb,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }));
+    const innerCone = new THREE.Mesh(innerConeGeo, innerConeMat);
+    innerCone.position.set(0, 0.22, 0);
+    flashCone.add(innerCone);
+  }
   bodyGroup.add(flashCone);
 
   // Camera photo flash burst sphere
-  const flashMat = new THREE.MeshBasicMaterial({
+  const flashMat = trackMat(new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
     opacity: 0,
     depthWrite: false,
-  });
-  const flashGeo = new THREE.SphereGeometry(0.28, 8, 8);
+  }));
+  const flashGeo = trackGeo(new THREE.SphereGeometry(0.28, 8, 8));
   const cameraFlash = new THREE.Mesh(flashGeo, flashMat);
   cameraFlash.position.set(0, 1.05, 0.35);
   bodyGroup.add(cameraFlash);
 
-  const discGeo = new THREE.CircleGeometry(0.36, 18);
-  addShadowDisc(root, mats.contactShadow, 0.36, discGeo);
+  const discGeo = trackGeo(new THREE.CircleGeometry(0.38, 18));
+  addShadowDisc(root, mats.contactShadow, 0.38, discGeo);
 
   return {
     root,
@@ -1148,21 +1313,8 @@ export function buildGuestActor(
     flashCone,
     cameraFlash,
     dispose: () => {
-      shirtMat.dispose();
-      pantsMat.dispose();
-      hairMat.dispose();
-      coneMat.dispose();
-      flashMat.dispose();
-      legGeo.dispose();
-      armGeo.dispose();
-      torsoGeo.dispose();
-      passGeo.dispose();
-      headGeo.dispose();
-      hairGeo.dispose();
-      if (torchGeo) torchGeo.dispose();
-      coneGeo.dispose();
-      flashGeo.dispose();
-      discGeo.dispose();
+      for (const m of ownedMats) m.dispose();
+      for (const g of ownedGeos) g.dispose();
     },
   };
 }

@@ -10,6 +10,57 @@ import { SettlementModal } from './components/SettlementModal';
 import { SettlementToast } from './components/SettlementToast';
 import { TitleScreen } from './components/TitleScreen';
 import { TopHud } from './components/TopHud';
+import { CommandPalette } from './components/CommandPalette';
+import { GuestInspectorCard } from './components/GuestInspectorCard';
+import { NightCrisisModal } from './components/NightCrisisModal';
+import {
+  applyDirectorBlueprint,
+  capturePhantomAnomaly,
+  triggerDirectorSkill,
+  interactWithInspectedGuest,
+  selectInspectorGuest,
+  setNightModifier,
+  type DirectorBlueprintId,
+  type DirectorSkillId,
+  type NightModifierId,
+} from './game/v16_2Systems';
+import {
+  claimDirectorMission,
+  syncDirectorMissions,
+  interactGuestAdvanced,
+  rerollDirectorMissions,
+} from './game/v16_3Systems';
+import {
+  autoSocketBestRelics,
+  forgeCursedRelic,
+  resolveNightCrisis,
+  socketRelicToVenue,
+} from './game/v16_4Systems';
+import {
+  runDirectorSmartOptimize,
+  setSymphonyMovement,
+  triggerGrandFinale,
+  type SymphonyMovementId,
+} from './game/v16_5Systems';
+import {
+  applySchedulePreset,
+  runSmartOptimizeWithPreset,
+  selectWingContract,
+  setOptimizePreset,
+  strikeRiftBoss,
+  summonRiftBoss,
+  updateMidnightSchedule,
+  type OptimizePresetId,
+} from './game/v16_6Systems';
+import {
+  claimAllReadyBounties,
+  claimDirectorBounty,
+} from './game/v16_7Systems';
+import {
+  setNocturneFestival,
+  triggerPhantomOverdrive,
+  type NocturneFestivalId,
+} from './game/v16_8Systems';
 import { SoundEngine } from './game/audio';
 import { getCameraPresetsForVenue } from './game/catalog';
 import { generateGuestReview } from './game/reviewService';
@@ -27,6 +78,7 @@ import {
   launchSpecialFestival,
   openFranchiseBranch,
   createInitialGameState,
+  createTestBuildUnlockedState,
   executeVenueForcedStop,
   getSaveSlotsMetadata,
   hireStaff,
@@ -161,7 +213,7 @@ export default function App() {
   const autoStart = useMemo(() => checkAutoStartQuery(), []);
 
   // Core simulation state kept both in ref (for 60fps 3D scene read) and React state (throttled HUD updates)
-  const [gameState, setGameState] = useState<GameState>(() => createInitialGameState());
+  const [gameState, setGameState] = useState<GameState>(() => createTestBuildUnlockedState());
   const gameStateRef = useRef<GameState>(gameState);
 
   const [mode, setMode] = useState<AppMode>(autoStart ? 'playing' : 'title');
@@ -182,7 +234,11 @@ export default function App() {
     }
   });
   const [helpOpen, setHelpOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [followGuestId, setFollowGuestId] = useState<string | null>(null);
   const [autoTour, setAutoTour] = useState(false);
+  const [cinemaTour, setCinemaTour] = useState(false);
+  const [crisisModalOpen, setCrisisModalOpen] = useState(false);
   const [guestMarkers, setGuestMarkers] = useState<GuestScreenProjection[]>([]);
   const [saveSlots, setSaveSlots] = useState<SaveSlotMeta[]>(() => getSaveSlotsMetadata());
   const [settlementToast, setSettlementToast] = useState<{
@@ -333,7 +389,31 @@ export default function App() {
       onProjectionsUpdate: (projections) => {
         setGuestMarkers(projections);
       },
-      onClickPropHotspot: (venueTheme, propId) => {
+      onCaptureAnomaly: (anomalyId) => {
+        const prev = gameStateRef.current;
+        const found = (prev.v16_2?.activeAnomalies ?? []).find((a) => a.id === anomalyId);
+        const next = capturePhantomAnomaly(prev, anomalyId);
+        if (next !== prev) {
+          gameStateRef.current = next;
+          setGameState(next);
+          soundRef.current?.playAnomalyCapture();
+          if (found) {
+            sceneControllerRef.current?.triggerShockwave(found.x, found.z, 0xc084fc);
+          }
+        }
+      },
+      onSelectGuest: (guestId) => {
+        const next = selectInspectorGuest(gameStateRef.current, guestId);
+        gameStateRef.current = next;
+        setGameState(next);
+        if (!guestId) {
+          setFollowGuestId(null);
+          sceneControllerRef.current?.setFollowGuest(null);
+        } else {
+          soundRef.current?.playClick();
+        }
+      },
+            onClickPropHotspot: (venueTheme, propId) => {
         const res = triggerSpecificProp(gameStateRef.current, venueTheme, propId);
         if (res.ok) {
           gameStateRef.current = res.nextState;
@@ -367,7 +447,7 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-    const fresh = createInitialGameState(Date.now() & 0xfffffff);
+    const fresh = createTestBuildUnlockedState(Date.now() & 0xfffffff);
     commitState(fresh, false);
     document.body.dataset.state = 'playing';
     modeRef.current = 'playing';
@@ -415,9 +495,19 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [autoTour, mode]);
 
+  // v16.4: Sync Cinema Auto-Orbit Tour mode to 3D scene
+  useEffect(() => {
+    sceneControllerRef.current?.setCinemaTour(cinemaTour && mode === 'playing');
+  }, [cinemaTour, mode]);
+
   // Global keyboard shortcuts (Enter/Space on title, P/Escape pause, M mute, H collapse dock)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && commandPaletteOpen) {
+        e.preventDefault();
+        setCommandPaletteOpen(false);
+        return;
+      }
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -439,6 +529,16 @@ export default function App() {
         // M-01: 突發決策 modal 開啟時不切換暫停，避免決策視窗與暫停視窗堆疊
         if (gameStateRef.current.pendingDecisionEvent) return;
         // m-01: 快捷鍵說明視窗開啟時，Escape 優先關閉說明，不落到暫停切換
+        if (crisisModalOpen) {
+          e.preventDefault();
+          setCrisisModalOpen(false);
+          return;
+        }
+        if (commandPaletteOpen) {
+          e.preventDefault();
+          setCommandPaletteOpen(false);
+          return;
+        }
         if (helpOpen) {
           e.preventDefault();
           setHelpOpen(false);
@@ -447,6 +547,18 @@ export default function App() {
         e.preventDefault();
         if (activeDrawer) {
           setActiveDrawer(null);
+          return;
+        }
+        if (cinemaTour) {
+          setCinemaTour(false);
+          return;
+        }
+        if (gameStateRef.current.v16_2?.selectedGuestId) {
+          commitState({
+            ...gameStateRef.current,
+            v16_2: { ...gameStateRef.current.v16_2, selectedGuestId: null },
+          });
+          setFollowGuestId(null);
           return;
         }
         if (inspectedReportRef.current) {
@@ -470,11 +582,73 @@ export default function App() {
       }
 
       // 模態開啟時（決策／結算報告／說明／暫停），背景面板快捷鍵一律不觸發
+      // v16.2 Command Palette shortcut: K or Ctrl/Cmd+K
+      if ((e.key.toLowerCase() === 'k' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) && modeRef.current === 'playing' && !gameStateRef.current.pendingDecisionEvent) {
+        e.preventDefault();
+        setCommandPaletteOpen((o) => !o);
+        return;
+      }
+
+      if (modeRef.current === 'playing' && !e.ctrlKey && !e.metaKey && !e.altKey && !commandPaletteOpen && !helpOpen && !crisisModalOpen) {
+        if (e.key.toLowerCase() === 't') {
+          e.preventDefault();
+          setCinemaTour((v) => !v);
+          soundRef.current?.playClick();
+          return;
+        }
+        if (e.key.toLowerCase() === 'g' && !activeDrawer) {
+          e.preventDefault();
+          handleTriggerGrandFinale();
+          return;
+        }
+        if (e.key.toLowerCase() === 'r' && !activeDrawer) {
+          e.preventDefault();
+          const curVenue = gameStateRef.current.activeVenue;
+          setActiveCamera('overview');
+          sceneControllerRef.current?.setCameraPreset('overview', curVenue);
+          soundRef.current?.playClick();
+          return;
+        }
+      }
+
       const blockedByModal =
         Boolean(gameStateRef.current.pendingDecisionEvent) ||
         inspectedReportRef.current != null ||
         helpOpen ||
+        commandPaletteOpen ||
         modeRef.current === 'paused';
+
+      // v16.2 Director Tactical Skill hotkeys (Q / Z / X / C)
+      if (modeRef.current === 'playing' && !blockedByModal && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const lk = e.key.toLowerCase();
+        const skillMap: Record<string, DirectorSkillId> = {
+          q: 'power_surge',
+          z: 'fog_overdrive',
+          x: 'actor_ambush_rally',
+          c: 'vip_concierge',
+        };
+        if (skillMap[lk]) {
+          e.preventDefault();
+          const skillId = skillMap[lk];
+          const prev = gameStateRef.current;
+          const next = triggerDirectorSkill(prev, skillId);
+          if (next !== prev) {
+            gameStateRef.current = next;
+            setGameState(next);
+            if (skillId === 'power_surge') {
+              soundRef.current?.playBlackoutSurge();
+              sceneControllerRef.current?.triggerShockwave(0, 0, 0xf87171);
+            } else if (skillId === 'fog_overdrive') {
+              soundRef.current?.playFogOverdrive();
+              sceneControllerRef.current?.triggerShockwave(0, 0, 0x38bdf8);
+            } else {
+              soundRef.current?.playDirectorSkill();
+              sceneControllerRef.current?.triggerShockwave(0, 0, 0x34d399);
+            }
+          }
+          return;
+        }
+      }
 
       if (e.key.toLowerCase() === 'h' && modeRef.current === 'playing' && !blockedByModal) {
         setDockCollapsed((c) => !c);
@@ -1384,6 +1558,8 @@ export default function App() {
         commitState(next, false);
         setActiveDrawer(null);
         setActiveCamera('overview');
+        setFollowGuestId(null);
+        sceneControllerRef.current?.setFollowGuest(null);
         sceneControllerRef.current?.setCameraPreset('overview', themeId);
         soundRef.current?.setVenueTheme(themeId);
         soundRef.current?.playClick();
@@ -1400,6 +1576,8 @@ export default function App() {
         commitState(switched, true);
         setActiveDrawer(null);
         setActiveCamera('overview');
+        setFollowGuestId(null);
+        sceneControllerRef.current?.setFollowGuest(null);
         sceneControllerRef.current?.setCameraPreset('overview', themeId);
         soundRef.current?.setVenueTheme(themeId);
         soundRef.current?.playSettlementChime();
@@ -1407,6 +1585,448 @@ export default function App() {
     },
     [commitState],
   );
+
+  // === v16.2 Director's Cut Handlers ===
+  const handleCastDirectorSkill = useCallback(
+    (skillId: DirectorSkillId) => {
+      const prev = gameStateRef.current;
+      const next = triggerDirectorSkill(prev, skillId);
+      if (next !== prev) {
+        commitState(next, false);
+        if (skillId === 'power_surge') {
+          soundRef.current?.playBlackoutSurge();
+          sceneControllerRef.current?.triggerShockwave(0, 0, 0xf87171);
+        } else if (skillId === 'fog_overdrive') {
+          soundRef.current?.playFogOverdrive();
+          sceneControllerRef.current?.triggerShockwave(0, 0, 0x38bdf8);
+        } else {
+          soundRef.current?.playDirectorSkill();
+          sceneControllerRef.current?.triggerShockwave(0, 0, 0x34d399);
+        }
+      }
+    },
+    [commitState],
+  );
+
+  const handleCaptureAnomaly = useCallback(
+    (anomalyId: string, x: number, z: number) => {
+      const prev = gameStateRef.current;
+      const next = capturePhantomAnomaly(prev, anomalyId);
+      if (next !== prev) {
+        commitState(next, true);
+        soundRef.current?.playAnomalyCapture();
+        sceneControllerRef.current?.triggerShockwave(x, z, 0xc084fc);
+        sceneControllerRef.current?.focusPoint(x, z);
+      }
+    },
+    [commitState],
+  );
+
+  const handleSelectNightModifier = useCallback(
+    (modId: NightModifierId) => {
+      commitState(setNightModifier(gameStateRef.current, modId), false);
+      soundRef.current?.playClick();
+    },
+    [commitState],
+  );
+
+  const handleApplyBlueprint = useCallback(
+    (bpId: DirectorBlueprintId) => {
+      const prev = gameStateRef.current;
+      const next = applyDirectorBlueprint(prev, bpId);
+      if (next !== prev) {
+        commitState(next, true);
+        soundRef.current?.playSettlementChime();
+      }
+    },
+    [commitState],
+  );
+
+  const handleCloseInspector = useCallback(() => {
+    const next = selectInspectorGuest(gameStateRef.current, null);
+    commitState(next, false);
+    setFollowGuestId(null);
+    sceneControllerRef.current?.setFollowGuest(null);
+  }, [commitState]);
+
+  const handleScareInspectedGuest = useCallback(
+    (guestId: string) => {
+      const prev = gameStateRef.current;
+      const next = interactWithInspectedGuest(prev, guestId, 'scare');
+      if (next !== prev) {
+        commitState(next, false);
+        soundRef.current?.playScareSting('combo');
+      }
+    },
+    [commitState],
+  );
+
+  const handleCalmInspectedGuest = useCallback(
+    (guestId: string) => {
+      const prev = gameStateRef.current;
+      const next = interactWithInspectedGuest(prev, guestId, 'calm');
+      if (next !== prev) {
+        commitState(next, false);
+        soundRef.current?.playClick();
+      }
+    },
+    [commitState],
+  );
+
+  const handleClaimDirectorMission = useCallback(
+    (templateId: string) => {
+      const prev = gameStateRef.current;
+      const next = claimDirectorMission(prev, templateId);
+      if (next !== prev) {
+        commitState(next, true);
+        soundRef.current?.playSettlementChime();
+      }
+    },
+    [commitState],
+  );
+
+
+
+  const handleSetSymphonyMovement = useCallback((movId: SymphonyMovementId) => {
+    const next: GameState = {
+      ...gameStateRef.current,
+      v16_5: { ...gameStateRef.current.v16_5, unlockedSealIds: [...gameStateRef.current.v16_5.unlockedSealIds] },
+      consoleState: { ...gameStateRef.current.consoleState },
+    };
+    const res = setSymphonyMovement(next, movId);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playShowtimeStep(1);
+    }
+  }, [commitState]);
+
+  const handleTriggerGrandFinale = useCallback(() => {
+    const next: GameState = {
+      ...gameStateRef.current,
+      guests: gameStateRef.current.guests.map((g) => ({ ...g })),
+      v16_2: {
+        ...gameStateRef.current.v16_2,
+        skillCooldowns: { ...gameStateRef.current.v16_2.skillCooldowns },
+      },
+      v16_4: { ...gameStateRef.current.v16_4 },
+      v16_5: { ...gameStateRef.current.v16_5, unlockedSealIds: [...gameStateRef.current.v16_5.unlockedSealIds] },
+      consoleState: { ...gameStateRef.current.consoleState },
+    };
+    const res = triggerGrandFinale(next);
+    if (res.ok) {
+      next.v16_3 = syncDirectorMissions(next);
+      commitState(next);
+      soundRef.current?.playGrandFinale();
+    } else {
+      soundRef.current?.playClick();
+    }
+  }, [commitState]);
+
+  const handleSmartOptimize = useCallback(() => {
+    const res = runSmartOptimizeWithPreset(gameStateRef.current);
+    commitState(res.nextState);
+    soundRef.current?.playRelicForge();
+  }, [commitState]);
+
+  const handleSetOptimizePreset = useCallback((preset: OptimizePresetId) => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_6: cur.v16_6 ? { ...cur.v16_6 } : cur.v16_6,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = setOptimizePreset(next, preset);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playClick();
+    }
+  }, [commitState]);
+
+  const handleToggleSchedule = useCallback((enabled: boolean) => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_5: cur.v16_5 ? { ...cur.v16_5 } : cur.v16_5,
+      v16_6: cur.v16_6 ? { ...cur.v16_6, schedule: { ...cur.v16_6.schedule } } : cur.v16_6,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = updateMidnightSchedule(next, { enabled });
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playClick();
+      soundRef.current?.setSymphonyAcousticProfile(
+        next.v16_5?.activeMovement ?? 'serene_overture',
+        (next.v16_5?.grandFinaleTimer ?? 0) > 0,
+      );
+    }
+  }, [commitState]);
+
+  const handleApplySchedulePreset = useCallback((presetId: string) => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_5: cur.v16_5 ? { ...cur.v16_5 } : cur.v16_5,
+      v16_6: cur.v16_6 ? { ...cur.v16_6, schedule: { ...cur.v16_6.schedule } } : cur.v16_6,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = applySchedulePreset(next, presetId);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playRelicForge();
+      soundRef.current?.setSymphonyAcousticProfile(
+        next.v16_5?.activeMovement ?? 'serene_overture',
+        (next.v16_5?.grandFinaleTimer ?? 0) > 0,
+      );
+    }
+  }, [commitState]);
+
+  const handleSummonRiftBoss = useCallback(() => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_6: cur.v16_6 ? { ...cur.v16_6 } : cur.v16_6,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = summonRiftBoss(next);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playRelicForge();
+    }
+  }, [commitState]);
+
+  const handleStrikeRiftBoss = useCallback(() => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_4: cur.v16_4 ? { ...cur.v16_4 } : cur.v16_4,
+      v16_5: cur.v16_5 ? { ...cur.v16_5 } : cur.v16_5,
+      v16_6: cur.v16_6
+        ? {
+            ...cur.v16_6,
+            activeRiftBoss: cur.v16_6.activeRiftBoss ? { ...cur.v16_6.activeRiftBoss } : null,
+          }
+        : cur.v16_6,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = strikeRiftBoss(next);
+    if (res.ok) {
+      commitState(next);
+      if (res.defeated) soundRef.current?.playRiftBossDefeated();
+      else soundRef.current?.playRelicForge();
+    }
+  }, [commitState]);
+
+  const handleSelectWingContract = useCallback((contractId: string) => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_6: cur.v16_6 ? { ...cur.v16_6 } : cur.v16_6,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = selectWingContract(next, contractId);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playClick();
+    }
+  }, [commitState]);
+
+  const handleClaimBounty = useCallback((bountyId: string) => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_4: cur.v16_4 ? { ...cur.v16_4 } : cur.v16_4,
+      v16_7: cur.v16_7 ? { ...cur.v16_7, claimedBountyIds: [...cur.v16_7.claimedBountyIds] } : cur.v16_7,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = claimDirectorBounty(next, bountyId);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playRiftBossDefeated();
+    }
+  }, [commitState]);
+
+  const handleClaimAllBounties = useCallback(() => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_4: cur.v16_4 ? { ...cur.v16_4 } : cur.v16_4,
+      v16_7: cur.v16_7 ? { ...cur.v16_7, claimedBountyIds: [...cur.v16_7.claimedBountyIds] } : cur.v16_7,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = claimAllReadyBounties(next);
+    if (res.claimedCount > 0) {
+      commitState(next);
+      soundRef.current?.playRiftBossDefeated();
+    } else {
+      soundRef.current?.playClick();
+    }
+  }, [commitState]);
+
+  const handleSetFestival = useCallback((festId: NocturneFestivalId) => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_8: cur.v16_8 ? { ...cur.v16_8 } : cur.v16_8,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = setNocturneFestival(next, festId);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playRelicForge();
+    } else {
+      soundRef.current?.playClick();
+    }
+  }, [commitState]);
+
+  const handleTriggerOverdrive = useCallback(() => {
+    const cur = gameStateRef.current;
+    const next = {
+      ...cur,
+      v16_4: cur.v16_4 ? { ...cur.v16_4 } : cur.v16_4,
+      v16_5: cur.v16_5 ? { ...cur.v16_5 } : cur.v16_5,
+      v16_8: cur.v16_8 ? { ...cur.v16_8 } : cur.v16_8,
+      consoleState: { ...cur.consoleState },
+    };
+    const res = triggerPhantomOverdrive(next);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playGrandFinale();
+    } else {
+      soundRef.current?.playClick();
+    }
+  }, [commitState]);
+
+  const handleForgeRelic = useCallback((relicId: string) => {
+    const next: GameState = {
+      ...gameStateRef.current,
+      v16_4: {
+        ...gameStateRef.current.v16_4,
+        forgedRelicIds: [...gameStateRef.current.v16_4.forgedRelicIds],
+        venueRelicSockets: { ...gameStateRef.current.v16_4.venueRelicSockets },
+      },
+      consoleState: { ...gameStateRef.current.consoleState },
+    };
+    const res = forgeCursedRelic(next, relicId);
+    if (res.ok) {
+      next.v16_3 = syncDirectorMissions(next);
+      commitState(next);
+      soundRef.current?.playRelicForge();
+    } else {
+      soundRef.current?.playClick();
+    }
+  }, [commitState]);
+
+  const handleSocketRelic = useCallback((venueId: VenueThemeId, relicId: string | null) => {
+    const next: GameState = {
+      ...gameStateRef.current,
+      v16_4: {
+        ...gameStateRef.current.v16_4,
+        venueRelicSockets: { ...gameStateRef.current.v16_4.venueRelicSockets },
+      },
+      consoleState: { ...gameStateRef.current.consoleState },
+    };
+    const res = socketRelicToVenue(next, venueId, relicId);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playRelicForge();
+    }
+  }, [commitState]);
+
+  const handleAutoSocketRelics = useCallback(() => {
+    const next: GameState = {
+      ...gameStateRef.current,
+      v16_4: {
+        ...gameStateRef.current.v16_4,
+        venueRelicSockets: { ...gameStateRef.current.v16_4.venueRelicSockets },
+      },
+      consoleState: { ...gameStateRef.current.consoleState },
+    };
+    const res = autoSocketBestRelics(next);
+    if (res.ok) {
+      commitState(next);
+      soundRef.current?.playRelicForge();
+    }
+  }, [commitState]);
+
+  const handleResolveNightCrisis = useCallback((optionId: string) => {
+    const next: GameState = {
+      ...gameStateRef.current,
+      guests: gameStateRef.current.guests.map((g) => ({ ...g })),
+      venueDurability: { ...gameStateRef.current.venueDurability },
+      consoleState: { ...gameStateRef.current.consoleState },
+      v16_4: {
+        ...gameStateRef.current.v16_4,
+        activeCrisis: gameStateRef.current.v16_4.activeCrisis
+          ? { ...gameStateRef.current.v16_4.activeCrisis }
+          : null,
+      },
+    };
+    const res = resolveNightCrisis(next, optionId);
+    if (res.ok) {
+      next.v16_3 = syncDirectorMissions(next);
+      commitState(next);
+      setCrisisModalOpen(false);
+      soundRef.current?.playShowtimeStep(2);
+    }
+  }, [commitState]);
+
+  const handleRerollDirectorMissions = useCallback(() => {
+    const prev = gameStateRef.current;
+    const next = rerollDirectorMissions(prev);
+    if (next !== prev) {
+      commitState(next, false);
+      soundRef.current?.playClick();
+    }
+  }, [commitState]);
+
+  const handleSpotlightGuest = useCallback(
+    (guestId: string) => {
+      const prev = gameStateRef.current;
+      const next = interactGuestAdvanced(prev, guestId, 'spotlight_stream');
+      if (next !== prev) {
+        commitState(next, true);
+        soundRef.current?.playAnomalyCapture();
+        const g = (next.guests ?? []).find((x) => x.id === guestId);
+        if (g) sceneControllerRef.current?.triggerShockwave(g.x, g.z, 0xc084fc);
+      }
+    },
+    [commitState],
+  );
+
+  const handleEscortGuest = useCallback(
+    (guestId: string) => {
+      const prev = gameStateRef.current;
+      const next = interactGuestAdvanced(prev, guestId, 'vip_escort_exit');
+      if (next !== prev) {
+        commitState(next, false);
+        soundRef.current?.playDirectorSkill();
+        const g = (next.guests ?? []).find((x) => x.id === guestId);
+        if (g) sceneControllerRef.current?.triggerShockwave(g.x, g.z, 0x34d399);
+      }
+    },
+    [commitState],
+  );
+
+  const handleToggleFollowGuest = useCallback((guestId: string) => {
+    setFollowGuestId((prev) => {
+      const next = prev === guestId ? null : guestId;
+      sceneControllerRef.current?.setFollowGuest(next);
+      return next;
+    });
+    soundRef.current?.playClick();
+  }, []);
+
+  const inspectedGuest = useMemo(() => {
+    const id = gameState.v16_2?.selectedGuestId;
+    if (!id) return null;
+    const hGuest = (gameState.guests ?? []).find((g) => g.id === id && !g.exited);
+    if (hGuest) return hGuest;
+    for (const run of Object.values(gameState.expansionRuns ?? {})) {
+      const eg = (run?.guests ?? []).find((g) => g.id === id && !g.exited);
+      if (eg) return eg;
+    }
+    return null;
+  }, [gameState.v16_2?.selectedGuestId, gameState.guests, gameState.expansionRuns]);
 
   const metrics = useMemo(
     () => computeVenueMetrics(gameState.purchasedUpgrades, gameState.activeVenue ?? 'hospital', gameState.slotConfigs),
@@ -1441,6 +2061,19 @@ export default function App() {
         <>
           <GuestMarkers markers={guestMarkers} activeVenue={gameState.activeVenue} />
 
+          {cinemaTour ? (
+            <div className="fixed top-4 right-4 z-30 flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="btn-exit-cinema-tour"
+                onClick={() => { setCinemaTour(false); soundRef.current?.playClick(); }}
+                className="hud-glass hud-btn-press px-3.5 py-2 rounded-full border border-[#34d399]/70 text-xs font-semibold text-[#6ee7b7] hover:bg-[#142c24] shadow-lg cursor-pointer"
+              >
+                退出電影巡禮 [T / Esc]
+              </button>
+            </div>
+          ) : (
+          <>
           <TopHud
             state={gameState}
             metrics={metrics}
@@ -1453,6 +2086,14 @@ export default function App() {
             autoTour={autoTour}
             onToggleAutoTour={() => { setAutoTour((v) => !v); soundRef.current?.playClick(); }}
             onEmergencyFixIncident={handleEmergencyFixIncident}
+            onOpenCommandPalette={() => { setCommandPaletteOpen(true); soundRef.current?.playClick(); }}
+            onCaptureAnomaly={handleCaptureAnomaly}
+            onOpenDirectorDrawer={() => { setActiveDrawer('v16_2director'); soundRef.current?.playClick(); }}
+            onOpenCrisisModal={() => { setCrisisModalOpen(true); soundRef.current?.playCrisisAlert(); }}
+            cinemaTour={cinemaTour}
+            onToggleCinemaTour={() => { setCinemaTour((v) => !v); soundRef.current?.playClick(); }}
+            onTriggerGrandFinale={handleTriggerGrandFinale}
+            onStrikeRiftBoss={handleStrikeRiftBoss}
           />
 
           <BottomDock
@@ -1474,8 +2115,11 @@ export default function App() {
             onIntercomHint={handleIntercomHint}
             onQuickRepair={handleQuickRepair}
           onRescueLost={handleRescueLost}
-          onEscortSprint={handleEscortSprint}
+            onEscortSprint={handleEscortSprint}
+            onCastDirectorSkill={handleCastDirectorSkill}
           />
+          </>
+          )}
 
           <ManagementDrawer
             activeTab={activeDrawer}
@@ -1578,6 +2222,68 @@ export default function App() {
             onRemoveBranchStaff={handleRemoveBranchStaff}
             onSaveSlot={handleSaveSlot}
             onLoadSlot={handleLoadSlot}
+            onCastDirectorSkill={handleCastDirectorSkill}
+            onCaptureAnomaly={handleCaptureAnomaly}
+            onSelectNightModifier={handleSelectNightModifier}
+            onApplyBlueprint={handleApplyBlueprint}
+            onClaimMission={handleClaimDirectorMission}
+            onRerollMissions={handleRerollDirectorMissions}
+            onForgeRelic={handleForgeRelic}
+            onSocketRelic={handleSocketRelic}
+            onAutoSocketRelics={handleAutoSocketRelics}
+            onOpenCrisisModal={() => { setActiveDrawer(null); setCrisisModalOpen(true); }}
+            onSetSymphonyMovement={handleSetSymphonyMovement}
+            onTriggerGrandFinale={handleTriggerGrandFinale}
+            onSmartOptimize={handleSmartOptimize}
+            onSetOptimizePreset={handleSetOptimizePreset}
+            onToggleSchedule={handleToggleSchedule}
+            onApplySchedulePreset={handleApplySchedulePreset}
+            onSummonRiftBoss={handleSummonRiftBoss}
+            onStrikeRiftBoss={handleStrikeRiftBoss}
+            onSelectWingContract={handleSelectWingContract}
+            onClaimBounty={handleClaimBounty}
+            onClaimAllBounties={handleClaimAllBounties}
+            onSetFestival={handleSetFestival}
+            onTriggerOverdrive={handleTriggerOverdrive}
+          />
+
+          <NightCrisisModal
+            activeCrisis={crisisModalOpen ? gameState.v16_4?.activeCrisis ?? null : null}
+            cash={gameState.cash}
+            onResolve={handleResolveNightCrisis}
+            onDefer={() => setCrisisModalOpen(false)}
+          />
+
+          <GuestInspectorCard
+            guest={inspectedGuest}
+            following={Boolean(inspectedGuest && followGuestId === inspectedGuest.id)}
+            onClose={handleCloseInspector}
+            onScareGuest={handleScareInspectedGuest}
+            onCalmGuest={handleCalmInspectedGuest}
+            onToggleFollow={handleToggleFollowGuest}
+            onSpotlightGuest={handleSpotlightGuest}
+            onEscortGuest={handleEscortGuest}
+          />
+
+          <CommandPalette
+            open={commandPaletteOpen}
+            state={gameState}
+            onClose={() => setCommandPaletteOpen(false)}
+            onSwitchVenue={handleSwitchVenue}
+            onOpenDrawer={(tab) => {
+              setActiveDrawer(tab);
+              soundRef.current?.playClick();
+            }}
+            onCastSkill={handleCastDirectorSkill}
+            onApplyBlueprint={handleApplyBlueprint}
+            onToggleZen={() => setDockCollapsed((c) => !c)}
+            onRepairAll={handleRepairAllVenues}
+            onRescueLost={handleRescueLost}
+            onSmartOptimize={handleSmartOptimize}
+            onTriggerGrandFinale={handleTriggerGrandFinale}
+            onSummonRiftBoss={handleSummonRiftBoss}
+            onApplyClassicTrilogy={() => handleApplySchedulePreset('preset_classic_trilogy')}
+            onTriggerOverdrive={handleTriggerOverdrive}
           />
 
           <EventBanner

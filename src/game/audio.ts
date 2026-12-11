@@ -489,6 +489,267 @@ export class SoundEngine {
     });
   }
 
+  /** v16.2: Blackout surge — deep relay clunk + descending power hum */
+  public playBlackoutSurge(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.beginTransient()) return;
+    this.queueTransientRelease(680);
+    const now = ctx.currentTime;
+    const vol = this.safeVolume();
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.55);
+    gain.gain.setValueAtTime(0.11 * vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.62);
+  }
+
+  /** v16.2: Cryo fog overdrive — filtered pressurized hiss */
+  public playFogOverdrive(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.beginTransient()) return;
+    this.queueTransientRelease(820);
+    const now = ctx.currentTime;
+    const vol = this.safeVolume();
+
+    const bufLen = Math.floor(ctx.sampleRate * 0.72);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.45));
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1600, now);
+    filter.frequency.exponentialRampToValueAtTime(620, now + 0.7);
+    filter.Q.value = 1.4;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.085 * vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+  }
+
+  /** v16.2: Phantom anomaly capture — ethereal resonant triad */
+  public playAnomalyCapture(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.beginTransient()) return;
+    this.queueTransientRelease(720);
+    const now = ctx.currentTime;
+    const vol = this.safeVolume();
+    [523.25, 659.25, 987.77].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.065);
+      gain.gain.setValueAtTime(0.055 * vol, now + i * 0.065);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.42);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.065);
+      osc.stop(now + i * 0.065 + 0.45);
+    });
+  }
+
+  /** v16.2: Tactical director skill / blueprint confirm pulse */
+  public playDirectorSkill(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.beginTransient()) return;
+    this.queueTransientRelease(460);
+    const now = ctx.currentTime;
+    const vol = this.safeVolume();
+    [293.66, 440.0].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.07);
+      gain.gain.setValueAtTime(0.06 * vol, now + i * 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.07);
+      osc.stop(now + i * 0.07 + 0.3);
+    });
+  }
+
+
+  /** v16.4: Ascending dark synth pulse on Director Showtime Chain tier-up */
+  public playShowtimeStep(tier: number): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.beginTransient()) return;
+    this.queueTransientRelease(420);
+    const now = ctx.currentTime;
+    const baseFreq = 240 + Math.min(4, Math.max(0, tier)) * 72;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.5, now + 0.18);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.08 * this.safeVolume(), now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.36);
+  }
+
+  /** v16.4: Climax Burst resonant low impact + crystalline shimmer */
+  public playShowtimeBurst(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.beginTransient()) return;
+    this.queueTransientRelease(750);
+    const now = ctx.currentTime;
+    const freqs = [110, 330, 523.25];
+    for (const f of freqs) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = f < 200 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.12, now + 0.52);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.065 * this.safeVolume(), now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.68);
+    }
+  }
+
+  /** v16.4: Cursed Relic Forge & Socket crystalline anvil resonance */
+  public playRelicForge(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.beginTransient()) return;
+    this.queueTransientRelease(680);
+    const now = ctx.currentTime;
+    for (const [idx, f] of [392, 587.33, 783.99].entries()) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t0 = now + idx * 0.07;
+      osc.frequency.setValueAtTime(f, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.06 * this.safeVolume(), t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.42);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.45);
+    }
+  }
+
+  /** v16.4: Night Crisis double-beat low warning pulse */
+  public playCrisisAlert(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.beginTransient()) return;
+    this.queueTransientRelease(560);
+    const now = ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      const t0 = now + i * 0.22;
+      osc.frequency.setValueAtTime(165, t0);
+      osc.frequency.linearRampToValueAtTime(130, t0 + 0.16);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.05 * this.safeVolume(), t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.2);
+    }
+  }
+
+
+  /** v16.5: Grand Finale Encore pipe-organ + shimmering major-7th cathedral chord */
+  public setSymphonyAcousticProfile(movementId: string, grandFinaleActive: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.ambientFilter || !this.ambientOsc) return;
+    const freqMap: Record<string, [number, number]> = {
+      serene_overture: [58, 145],
+      blood_moon_concerto: [72, 230],
+      cyber_neon_fugue: [66, 280],
+      vip_waltz: [54, 175],
+      void_requiem: [46, 130],
+    };
+    const [baseF, cutoff] = freqMap[movementId] ?? [60, 140];
+    const mult = grandFinaleActive ? 1.25 : 1.0;
+    try {
+      this.ambientOsc.frequency.setTargetAtTime(baseF * mult, ctx.currentTime, 0.35);
+      this.ambientFilter.frequency.setTargetAtTime(cutoff * mult, ctx.currentTime, 0.35);
+    } catch {
+      // ignore in headless
+    }
+  }
+
+  public playRiftBossDefeated(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const freqs = [293.66, 369.99, 440, 587.33, 880];
+      freqs.forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, now + idx * 0.055);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.055);
+        gain.gain.exponentialRampToValueAtTime(0.055, now + idx * 0.055 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.055 + 0.48);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.055);
+        osc.stop(now + idx * 0.055 + 0.52);
+      });
+    } catch {
+      // ignore in headless
+    }
+  }
+
+  public playGrandFinale(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.beginTransient()) return;
+    this.queueTransientRelease(1100);
+    const now = ctx.currentTime;
+    const notes = [130.81, 261.63, 329.63, 392.0, 493.88];
+    for (const [idx, f] of notes.entries()) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      const t0 = now + idx * 0.045;
+      osc.frequency.setValueAtTime(f, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime((idx === 0 ? 0.045 : 0.05) * this.safeVolume(), t0 + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.88);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.92);
+    }
+  }
+
   public dispose(): void {
     for (const node of [this.ambientOsc, this.ambientSubOsc]) {
       if (node) {

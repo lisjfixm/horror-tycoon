@@ -4,6 +4,11 @@
   :root {
     --font-sans: "Noto Sans TC", "PingFang TC", "Heiti TC", "Microsoft JhengHei", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "IBM Plex Mono", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --obsidian-bg: #070b0a;
+    --obsidian-surface: rgba(12, 20, 18, 0.92);
+    --obsidian-border: rgba(56, 92, 79, 0.58);
+    --emerald-accent: #34d399;
+    --brass-gold: #f5b942;
   }
 
   html,
@@ -15,8 +20,10 @@
     padding: 0;
     overflow: hidden;
     font-family: var(--font-sans);
-    background-color: #090d0c;
-    color: #e5ebe8;
+    background-color: var(--obsidian-bg);
+    color: #e6efe9;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   button {
@@ -37,39 +44,56 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom thin dark scrollbar for drawers */
+/* Custom refined scrollbar for drawers & modals */
 .console-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 .console-scroll::-webkit-scrollbar-track {
-  background: rgba(15, 22, 20, 0.8);
+  background: rgba(10, 16, 14, 0.85);
 }
 
 .console-scroll::-webkit-scrollbar-thumb {
-  background: rgba(82, 110, 101, 0.45);
-  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.42), rgba(82, 110, 101, 0.52));
+  border-radius: 9999px;
 }
 
 .console-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(110, 148, 136, 0.7);
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.72), rgba(110, 231, 183, 0.65));
 }
 
-/* v18.0 Cinema-Grade Glassmorphism & UI Polish */
+/* v16.9 Grand Atelier — Obsidian Glassmorphism & Specular Rim Lighting */
 .hud-glass {
-  background: linear-gradient(180deg, rgba(14, 23, 20, 0.94) 0%, rgba(9, 15, 13, 0.92) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background:
+    radial-gradient(120% 90% at 10% 0%, rgba(52, 211, 153, 0.075) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(13, 23, 20, 0.92) 0%, rgba(7, 13, 11, 0.94) 100%);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
   box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(110, 231, 183, 0.08);
+    0 14px 36px rgba(0, 0, 0, 0.62),
+    0 2px 8px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(167, 243, 208, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+}
+
+.hud-glass-elevated {
+  background:
+    radial-gradient(110% 80% at 0% 0%, rgba(245, 185, 66, 0.08) 0%, transparent 52%),
+    radial-gradient(90% 80% at 100% 100%, rgba(52, 211, 153, 0.08) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(15, 25, 22, 0.96) 0%, rgba(8, 14, 12, 0.97) 100%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(52, 211, 153, 0.16),
+    inset 0 1px 0 rgba(254, 243, 199, 0.14);
 }
 
 @keyframes hudModalIn {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(10px) scale(0.982);
   }
   to {
     opacity: 1;
@@ -78,7 +102,22 @@
 }
 
 .hud-modal-in {
-  animation: hudModalIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: hudModalIn 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes hudDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.hud-drawer-in {
+  animation: hudDrawerIn 210ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -90,34 +129,101 @@
   scrollbar-width: none;
 }
 
-/* v21.0 Tactile Press, Focus Ring & Live Status Pulse */
+/* Tactile Press, Glow CTA, Focus Ring & Live Status Pulse */
 .hud-btn-press {
-  transition: transform 110ms ease, background-color 150ms ease, border-color 150ms ease;
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 180ms ease;
 }
 .hud-btn-press:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.965);
 }
+
+.hud-cta-emerald {
+  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
+  color: #05140e;
+  box-shadow:
+    0 6px 22px rgba(16, 185, 129, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+.hud-cta-emerald:hover:not(:disabled) {
+  background: linear-gradient(135deg, #4adeaa 0%, #14c98e 100%);
+  box-shadow:
+    0 8px 26px rgba(52, 211, 153, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+}
+
+.hud-cta-gold {
+  background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+  color: #160c02;
+  box-shadow:
+    0 6px 20px rgba(245, 158, 11, 0.32),
+    inset 0 1px 0 rgba(254, 243, 199, 0.48);
+}
+.hud-cta-gold:hover:not(:disabled) {
+  background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+  box-shadow:
+    0 8px 24px rgba(251, 191, 36, 0.44),
+    inset 0 1px 0 rgba(254, 243, 199, 0.58);
+}
+
 button:focus-visible,
 select:focus-visible,
 input:focus-visible {
-  outline: 2px solid rgba(52, 211, 153, 0.65);
+  outline: 2px solid rgba(52, 211, 153, 0.72);
   outline-offset: 2px;
 }
+
 @keyframes hudPulseSoft {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.42; transform: scale(0.92); }
 }
 .hud-status-pulse {
-  animation: hudPulseSoft 1.8s ease-in-out infinite;
+  animation: hudPulseSoft 1.85s ease-in-out infinite;
 }
 
-/* v22.0 Drawer Card & Subtle Elevation */
+@keyframes hudShimmerBorder {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.42), 0 0 18px rgba(251, 191, 36, 0.16);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.52), 0 0 22px rgba(52, 211, 153, 0.22);
+  }
+}
+.hud-shimmer-ring {
+  animation: hudShimmerBorder 3.2s ease-in-out infinite;
+}
+
+/* v16.9 Atelier Cards & Subtle Elevation */
 .hud-card {
-  background: linear-gradient(180deg, rgba(16, 26, 23, 0.92) 0%, rgba(11, 18, 16, 0.92) 100%);
-  border: 1px solid rgba(40, 65, 56, 0.65);
-  box-shadow: inset 0 1px 0 rgba(110, 231, 183, 0.05);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  background:
+    linear-gradient(180deg, rgba(16, 28, 24, 0.92) 0%, rgba(10, 17, 15, 0.94) 100%);
+  border: 1px solid rgba(46, 74, 64, 0.68);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(167, 243, 208, 0.08);
+  transition: border-color 160ms ease, box-shadow 180ms ease, transform 150ms ease;
 }
 .hud-card:hover {
-  border-color: rgba(52, 211, 153, 0.45);
+  border-color: rgba(52, 211, 153, 0.52);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(167, 243, 208, 0.14);
+}
+
+.hud-card-gold {
+  background:
+    radial-gradient(120% 100% at 100% 0%, rgba(245, 185, 66, 0.12) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(22, 24, 18, 0.94) 0%, rgba(12, 16, 14, 0.96) 100%);
+  border: 1px solid rgba(245, 185, 66, 0.38);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(254, 243, 199, 0.14);
+}
+
+.hud-pill-divider {
+  width: 1px;
+  height: 18px;
+  background: linear-gradient(180deg, transparent, rgba(110, 231, 183, 0.25), transparent);
 }

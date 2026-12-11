@@ -5,6 +5,13 @@ import type { V8State } from './v8Systems';
 import type { V9State } from './v9Systems';
 import type { V11State } from './v11Systems';
 import type { V15State } from './v15Systems';
+import type { V16_2State } from './v16_2Systems';
+import type { V16_3State } from './v16_3Systems';
+import type { V16_4State } from './v16_4Systems';
+import type { V16_5State } from './v16_5Systems';
+import type { V16_6State } from './v16_6Systems';
+import type { V16_7State } from './v16_7Systems';
+import type { V16_8State } from './v16_8Systems';
 export type AppMode = 'title' | 'playing' | 'paused';
 
 export type SpeedMultiplier = 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024;
@@ -734,6 +741,14 @@ export interface GameState {
   activeIncidents: VenueIncident[];
   /** v6.1: Secret 6th venue (Abandoned Subway Station) discovered clue count (0..3) */
   subwayCluesFound: number;
+  /** v16.2: Director Tactical Skills, Phantom Anomalies, Night Modifiers, Blueprints & Codex */
+  v16_2: V16_2State;
+  v16_3: V16_3State;
+  v16_4: V16_4State;
+  v16_5: V16_5State;
+  v16_6: V16_6State;
+  v16_7: V16_7State;
+  v16_8: V16_8State;
   rngSeed: number;
 }
 
@@ -755,4 +770,6 @@ export interface GuestScreenProjection {
   x: number;
   y: number;
   visible: boolean;
+  specialRole?: string;
+  fear?: number;
 }

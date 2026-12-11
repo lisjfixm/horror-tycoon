@@ -7,72 +7,66 @@ interface HotkeyHelpModalProps {
   onClose: () => void;
 }
 
-const HOTKEY_ROWS = [
-  { keys: 'F', desc: '立即觸發目前分館手動驚嚇機關（累積連擊加成）' },
-  { keys: 'G', desc: '發送對講機語音提示（立即解除卡關客團）' },
-  { keys: 'R', desc: '一鍵引導迷航／走錯岔路的遊客回到正確走廊' },
-  { keys: 'E', desc: '啟動 10 秒大廳領路員帶隊衝刺加速' },
-  { keys: 'V', desc: '智慧分流一鍵優化（自動救援迷航、切換瓶頸翼駐守並觸發衝刺）' },
-  { keys: '0', desc: '瞬間切換至 CAM-00 臨街正門（檢視城外天氣與車流）' },
-  { keys: '1 – 9', desc: '快速切換已解鎖的九座空間折疊主題館（含 08 廢棄天文觀測塔、09 廢棄遊樂園）' },
-  { keys: '[ / ]', desc: '即時降速或加速模擬倍速（1x – 1024x 超維超頻）' },
-  { keys: 'T', desc: '開啟或停止自動巡房鏡頭導覽（每 8 秒輪巡）' },
-  { keys: 'WASD / 拖曳', desc: '平移與旋轉 3D 監控鏡頭視角（平板支援雙指縮放）' },
-  { keys: 'H', desc: '收合或展開底部控制台（電影觀察模式）' },
-  { keys: 'M', desc: '切換全局音效與分館環境音景靜音' },
-  { keys: 'P / Esc', desc: '開啟暫停選單或關閉目前面板' },
-  { keys: '?', desc: '開啟或關閉快捷鍵速查表' },
+const HOTKEYS: { keys: string; desc: string }[] = [
+  { keys: 'K / Ctrl+K', desc: '開啟全域快速指令面板（搜尋場館、面板、技能與預設方案）' },
+  { keys: 'Q / Z / X / C', desc: '即時施放四大導演戰術技能（跳電驚魂／乾冰迷霧／演員總動員／禮賓引導）' },
+  { keys: 'G', desc: '釋放幻影交響「終章大合奏」（和弦能量滿 100% 時觸發 18 秒全館爆發）' },
+  { keys: '點擊 3D 異象', desc: '直接捕獲場內發光靈異異常，獲得獎金並解鎖靈異檔案圖鑑' },
+  { keys: '點擊 3D 遊客', desc: '開啟輕量遊客檢視卡，可精準驚嚇、對講安撫或鏡頭跟隨' },
+  { keys: 'W A S D / 方向鍵', desc: '平移 3D 攝影機焦點' },
+  { keys: '滑鼠左鍵拖曳 / 滾輪', desc: '旋轉與縮放 3D 場館視角' },
+  { keys: 'H', desc: '切換禪意觀賞模式（收合／展開底部操控塢）' },
+  { keys: 'T', desc: '開啟／關閉自動巡房鏡頭導覽' },
+  { keys: 'R / E', desc: '一鍵救援迷航遊客 ／ 啟動領路員帶隊衝刺' },
+  { keys: 'M', desc: '靜音／恢復程序化恐怖音景' },
+  { keys: 'P / Esc', desc: '逐層關閉浮層（指令面板 → 抽屜 → 暫停選單）' },
 ];
 
 export function HotkeyHelpModal({ open, onClose }: HotkeyHelpModalProps) {
-  const panelRef = useDialogFocus<HTMLDivElement>(open);
-  if (!open) return null;
+  const dialogRef = useDialogFocus<HTMLDivElement>(open);
 
-  const handleBackdropKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      e.preventDefault();
-      onClose();
-    }
-  };
+  if (!open) return null;
 
   return (
     <div
-      onClick={onClose}
-      onKeyDown={handleBackdropKeyDown}
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 pointer-events-auto backdrop-blur-sm"
-      style={{ backgroundColor: 'rgba(5, 9, 8, 0.78)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       role="dialog"
       aria-modal="true"
-      aria-label="操作快捷鍵速查表"
+      aria-label="快捷鍵速查表"
     >
       <div
-        ref={panelRef}
+        ref={dialogRef}
         tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        className="hud-glass hud-modal-in w-full max-w-md rounded-xl border border-[#2c423b] overflow-hidden outline-none"
+        className="hud-glass hud-modal-in w-full max-w-lg rounded-xl border border-[#2c423b] p-5 space-y-4 shadow-2xl focus:outline-none"
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#22342e]">
-          <h2 className="text-base font-semibold text-[#eef5f2]">操作快捷鍵速查表</h2>
+        <div className="flex items-center justify-between border-b border-[#22342e] pb-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[#eef5f2]">導演中控快捷鍵速查表（v16.9）</h2>
+            <p className="text-[11px] text-[#8ba59b] mt-0.5">善用鍵盤與 3D 點擊互動，以最清爽的畫面掌控九大主題館</p>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="關閉快捷鍵說明"
-            className="hud-btn-press w-8 h-8 flex items-center justify-center rounded-md border border-[#2c423b] bg-[#121c19] hover:bg-[#1a2924] text-[#b4c8c0] transition-colors"
+            aria-label="關閉快捷鍵速查表"
+            className="p-1.5 rounded text-[#8ba59b] hover:text-[#eef5f2] hover:bg-[#182924]"
           >
             <IconClose className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-5 space-y-2.5 max-h-[70vh] overflow-y-auto console-scroll">
-          {HOTKEY_ROWS.map((row) => (
+
+        <div className="space-y-1.5 max-h-[60vh] overflow-y-auto console-scroll pr-1">
+          {HOTKEYS.map((hk) => (
             <div
-              key={row.keys}
-              className="flex items-center justify-between gap-3 py-1.5 border-b border-[#22342e] last:border-b-0"
+              key={hk.keys}
+              className="flex items-center justify-between gap-3 rounded-lg bg-[#0f1715] border border-[#20322c] px-3 py-2"
             >
-              <kbd className="px-2 py-0.5 rounded bg-[#101816] border border-[#2c423b] text-[11px] font-mono-nums tabular-nums font-semibold text-[#6ee7b7] whitespace-nowrap">
-                {row.keys}
+              <span className="text-xs text-[#dce7e2]">{hk.desc}</span>
+              <kbd className="px-2 py-0.5 rounded bg-[#182924] border border-[#2c423b] text-[11px] font-mono-nums font-semibold text-[#6ee7b7] whitespace-nowrap shrink-0">
+                {hk.keys}
               </kbd>
-              <span className="text-xs text-[#dce7e2] text-right leading-relaxed min-w-0">{row.desc}</span>
             </div>
           ))}
         </div>

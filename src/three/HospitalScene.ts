@@ -80,6 +80,8 @@ import {
 } from './props';
 import { buildExpansionWings, type ExpansionWingsRig } from './expansionWings';
 import { computeStreetQueueCount } from '../game/simulation';
+import { getAnomalyEntry } from '../game/v16_2Systems';
+import { SCENARIO_MOOD_META, getActiveCustomScenario } from '../game/v11Systems';
 import { INTERACTIVE_PROP_HOTSPOTS } from '../game/catalog';
 import { CityStreetFrontage } from './cityStreetFrontage';
 import { ExpansionAndStaffAnimator } from './expansionAnimator';
@@ -115,11 +117,14 @@ function detectSoftwareWebGL(): boolean {
 }
 
 export interface HospitalSceneCallbacks {
+  onStrikeRiftBoss?: () => void;
   getState: () => GameState;
   getMode: () => AppMode;
   onTickSimulation: (dt: number) => void;
   onProjectionsUpdate: (projections: GuestScreenProjection[]) => void;
   onClickPropHotspot?: (venueTheme: VenueThemeId, propId: string) => void;
+  onCaptureAnomaly?: (anomalyId: string) => void;
+  onSelectGuest?: (guestId: string | null) => void;
   onSoundTrigger?: (kind: ScareStingKind) => void;
 }
 
@@ -244,6 +249,16 @@ export class HospitalSceneController {
 
   // Guest 3D actor pool keyed by guest.id
   private guestRigs = new Map<string, GuestRig>();
+  // v16.2 3D Atmospheric Dust Motes, Shockwave Rings, Phantom Anomaly Orbs & Guest Selection Halo
+  private dustPoints: THREE.Points | null = null;
+  private shockwaveRings: { mesh: THREE.Mesh; age: number; maxAge: number }[] = [];
+  private shockwaveGeo: THREE.RingGeometry | null = null;
+  private anomalyGroup = new THREE.Group();
+  private anomalyMeshes = new Map<string, THREE.Group>();
+  private selectedGuestRing: THREE.Mesh | null = null;
+  private emergencyRedLight: THREE.PointLight | null = null;
+  private hoverHighlightRing: THREE.Mesh | null = null;
+  private followGuestId: string | null = null;
 
   // Camera transition state
   private desiredCamPos = new THREE.Vector3(1.6, 33.2, 39.2);
@@ -316,7 +331,14 @@ export class HospitalSceneController {
     // OrbitControls
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = !this.isSoftwareGl;
-    this.controls.dampingFactor = 0.07;
+    this.controls.dampingFactor = 0.065;
+    this.controls.rotateSpeed = 0.85;
+    this.controls.zoomSpeed = 0.9;
+    this.controls.panSpeed = 0.9;
+    this.controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
     this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.minPolarAngle = 0.22;
     this.controls.minDistance = 5.5;
@@ -1806,22 +1828,129 @@ export class HospitalSceneController {
     this.onPointerDownBound = (e: PointerEvent) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY, t: performance.now() };
     };
+    // v16.2: Initialize 3D Anomaly Container, Selection Ring & Atmospheric Dust Motes
+    this.anomalyGroup.name = 'v16_2_phantom_anomalies';
+    this.scene.add(this.anomalyGroup);
+    this.shockwaveGeo = new THREE.RingGeometry(0.32, 0.56, 28);
+
+    const selRingGeo = new THREE.RingGeometry(0.42, 0.56, 24);
+    const selRingMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.selectedGuestRing = new THREE.Mesh(selRingGeo, selRingMat);
+    this.selectedGuestRing.rotation.x = -Math.PI / 2;
+    this.selectedGuestRing.position.y = 0.05;
+    this.selectedGuestRing.visible = false;
+    this.scene.add(this.selectedGuestRing);
+    // v16.3 Emergency Red Breathing Light for Blackout Surge contrast
+    this.emergencyRedLight = new THREE.PointLight(0xef4444, 0, 26, 1.5);
+    this.emergencyRedLight.position.set(0, 4.2, 0);
+    this.scene.add(this.emergencyRedLight);
+
+    // v16.3 Subtle 3D Hover Highlight Ring for interactive hotspots
+    this.hoverHighlightRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.54, 0.7, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.hoverHighlightRing.rotation.x = -Math.PI / 2;
+    this.hoverHighlightRing.position.y = 0.07;
+    this.hoverHighlightRing.visible = false;
+    this.scene.add(this.hoverHighlightRing);
+
+    const dustCount = this.isSoftwareGl ? 60 : 140;
+    const dustPos = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+      dustPos[i * 3] = (Math.sin(i * 12.9898) * 0.5) * 34;
+      dustPos[i * 3 + 1] = 0.5 + ((i * 0.37) % 3.6);
+      dustPos[i * 3 + 2] = -14 + ((i * 1.73) % 40);
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    const dustMat = new THREE.PointsMaterial({
+      color: 0xa7f3d0,
+      size: 0.085,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+    });
+    this.dustPoints = new THREE.Points(dustGeo, dustMat);
+    this.scene.add(this.dustPoints);
+
     this.onPointerUpBound = (e: PointerEvent) => {
       const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
       if (dist > 6 || performance.now() - this.pointerDownPos.t > 280) return;
-      if (!this.callbacks.onClickPropHotspot) return;
       const rect = this.renderer.domElement.getBoundingClientRect();
       const ndc = new THREE.Vector2(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       this.raycaster.setFromCamera(ndc, this.camera);
-      const visibleRings = this.hotspotMeshes.filter((m) => m.visible);
-      const hits = this.raycaster.intersectObjects(visibleRings, false);
-      if (hits.length > 0) {
-        const ud = hits[0].object.userData as { propId?: string; venueTheme?: VenueThemeId };
-        if (ud.propId && ud.venueTheme) {
-          this.callbacks.onClickPropHotspot(ud.venueTheme, ud.propId);
+
+      // Priority 0 (v16.7): Clickable 3D Rift Boss Core
+      const rbGroup = this.expansionAnimator?.livingStageV166?.riftBossGroup;
+      if (this.callbacks.onStrikeRiftBoss && rbGroup && rbGroup.visible) {
+        const rbHits = this.raycaster.intersectObjects([rbGroup], true);
+        if (rbHits.length > 0) {
+          this.triggerShockwave(rbHits[0].point.x, rbHits[0].point.z, 0xfb7185);
+          this.callbacks.onStrikeRiftBoss();
+          return;
+        }
+      }
+
+      // Priority 1: Clickable 3D Phantom Anomaly Orbs
+      if (this.callbacks.onCaptureAnomaly && this.anomalyMeshes.size > 0) {
+        const anomalyRoots = Array.from(this.anomalyMeshes.values());
+        const anHits = this.raycaster.intersectObjects(anomalyRoots, true);
+        if (anHits.length > 0) {
+          let cur: THREE.Object3D | null = anHits[0].object;
+          while (cur && !cur.userData?.anomalyId) cur = cur.parent;
+          const anomalyId = cur?.userData?.anomalyId as string | undefined;
+          if (anomalyId) {
+            this.triggerShockwave(anHits[0].point.x, anHits[0].point.z, 0x38bdf8);
+            this.callbacks.onCaptureAnomaly(anomalyId);
+            return;
+          }
+        }
+      }
+
+      // Priority 2: Clickable 3D Prop Hotspots
+      if (this.callbacks.onClickPropHotspot) {
+        const visibleRings = this.hotspotMeshes.filter((m) => m.visible);
+        const hits = this.raycaster.intersectObjects(visibleRings, false);
+        if (hits.length > 0) {
+          const ud = hits[0].object.userData as { propId?: string; venueTheme?: VenueThemeId };
+          if (ud.propId && ud.venueTheme) {
+            this.triggerShockwave(hits[0].point.x, hits[0].point.z, 0xf59e0b);
+            this.callbacks.onClickPropHotspot(ud.venueTheme, ud.propId);
+            this.triggerShockwave(hits[0].object.position.x, hits[0].object.position.z, 0x34d399);
+            return;
+          }
+        }
+      }
+
+      // Priority 3: Clickable 3D Guest Actors (Guest Inspector)
+      if (this.callbacks.onSelectGuest && this.guestRigs.size > 0) {
+        const guestRoots: THREE.Object3D[] = [];
+        for (const rig of this.guestRigs.values()) guestRoots.push(rig.root);
+        const gHits = this.raycaster.intersectObjects(guestRoots, true);
+        if (gHits.length > 0) {
+          let cur: THREE.Object3D | null = gHits[0].object;
+          while (cur && !cur.userData?.guestId) cur = cur.parent;
+          const guestId = cur?.userData?.guestId as string | undefined;
+          if (guestId) {
+            this.callbacks.onSelectGuest(guestId);
+            return;
+          }
         }
       }
     };
@@ -2417,6 +2546,12 @@ export class HospitalSceneController {
     });
   }
 
+  /** v16.4: Toggle smooth Cinema Auto-Orbit Tour around current venue */
+  public setCinemaTour(enabled: boolean): void {
+    this.controls.autoRotate = enabled;
+    this.controls.autoRotateSpeed = enabled ? 0.9 : 0;
+  }
+
   public setCameraPreset(presetId: CameraPresetId, activeVenue?: VenueThemeId): void {
     this.currentPreset = presetId;
     const venue = activeVenue ?? this.callbacks.getState().activeVenue ?? 'hospital';
@@ -2832,13 +2967,16 @@ export class HospitalSceneController {
 
       let rig = this.guestRigs.get(guest.id);
       if (!rig) {
+        const roleTag = (guest as unknown as { specialRole?: string }).specialRole ?? guest.segment;
         rig = buildGuestActor(
           guest.shirtColor,
           guest.pantsColor,
           guest.hairColor,
           guest.hasFlashlight,
           this.mats,
+          roleTag,
         );
+        rig.root.userData.guestId = guest.id;
         // #01 v6.1 Attach 3D rain umbrella mesh (visible ONLY outside Z > 25.3 during rain/storm)
         const umb = new THREE.Mesh(
           new THREE.ConeGeometry(0.46, 0.2, 10),
@@ -2848,6 +2986,63 @@ export class HospitalSceneController {
         umb.position.set(0, 1.88, 0);
         umb.visible = Boolean(guest.carryingUmbrella);
         rig.root.add(umb);
+
+        // v16.5 Articulated 3D Guest Accessories (Backpack, Flashlight Cone, VIP Crown, Streamer Ring-Light, Psychic Orb)
+        const backpack = new THREE.Mesh(
+          new THREE.BoxGeometry(0.26, 0.34, 0.14),
+          new THREE.MeshStandardMaterial({ color: 0x1e2925, roughness: 0.72 }),
+        );
+        backpack.name = 'guest_v165_backpack';
+        backpack.position.set(0, 1.06, -0.17);
+        rig.root.add(backpack);
+
+        if (guest.hasFlashlight) {
+          const beamCone = new THREE.Mesh(
+            new THREE.ConeGeometry(0.28, 1.25, 10, 1, true),
+            new THREE.MeshBasicMaterial({
+              color: 0xfef3c7,
+              transparent: true,
+              opacity: 0.14,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          );
+          beamCone.name = 'guest_v165_beam';
+          beamCone.rotation.x = Math.PI / 2;
+          beamCone.position.set(0.18, 0.98, 0.72);
+          rig.root.add(beamCone);
+        }
+
+        if (roleTag === 'vip') {
+          const crown = new THREE.Mesh(
+            new THREE.TorusGeometry(0.18, 0.025, 6, 16),
+            new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+          );
+          crown.name = 'guest_vip_crown';
+          crown.rotation.x = Math.PI / 2;
+          crown.position.set(0, 1.78, 0);
+          rig.root.add(crown);
+        }
+
+        if (guest.streamer || roleTag === 'streamer') {
+          const ringLight = new THREE.Mesh(
+            new THREE.TorusGeometry(0.11, 0.018, 6, 14),
+            new THREE.MeshBasicMaterial({ color: 0x7dd3fc }),
+          );
+          ringLight.name = 'guest_streamer_ring';
+          ringLight.position.set(0.26, 1.38, 0.32);
+          rig.root.add(ringLight);
+        }
+
+        if (roleTag === 'psychic') {
+          const spiritOrb = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.08, 0),
+            new THREE.MeshBasicMaterial({ color: 0xc084fc }),
+          );
+          spiritOrb.name = 'guest_psychic_orb';
+          spiritOrb.position.set(-0.32, 1.48, 0.1);
+          rig.root.add(spiritOrb);
+        }
         rig.root.position.set(this.guestCoordX(guest.x), 0, this.guestCoordZ(guest.z));
         this.scene.add(rig.root);
         this.guestRigs.set(guest.id, rig);
@@ -2859,6 +3054,15 @@ export class HospitalSceneController {
       const prevZ = rig.root.position.z;
       const umbMesh = rig.root.getObjectByName('guest_rain_umbrella');
       if (umbMesh) umbMesh.visible = Boolean(guest.carryingUmbrella);
+      const vipCrown = rig.root.getObjectByName('guest_vip_crown');
+      if (vipCrown) vipCrown.position.y = 1.78 + Math.sin(this.elapsed * 3.2 + guest.x) * 0.04;
+      const psychicOrb = rig.root.getObjectByName('guest_psychic_orb');
+      if (psychicOrb) {
+        psychicOrb.position.x = Math.cos(this.elapsed * 2.4 + guest.z) * 0.34;
+        psychicOrb.position.z = Math.sin(this.elapsed * 2.4 + guest.z) * 0.34;
+        psychicOrb.rotation.y = this.elapsed * 2.5;
+      }
+      rig.root.position.y = guest.action === 'scared' ? Math.abs(Math.sin(this.elapsed * 14)) * 0.14 : 0;
       const jumpDist = Math.hypot(gx - prevX, gz - prevZ);
       if (guest.justTeleported || jumpDist > 3.5) {
         rig.root.position.set(gx, 0, gz);
@@ -3124,6 +3328,8 @@ export class HospitalSceneController {
           x: Math.round(sx),
           y: Math.round(sy),
           visible: true,
+          specialRole: (g as unknown as { specialRole?: string }).specialRole ?? g.segment,
+          fear: Math.min(100, (g.scareCount ?? 0) * 24),
         });
       }
     }
@@ -3229,6 +3435,7 @@ export class HospitalSceneController {
 
     const state = this.callbacks.getState();
     this.syncSceneWithState(state, clampedDt);
+    this.syncV16_2Visuals(state, clampedDt);
     this.updateCamera(mode, clampedDt);
     this.updateWallCutaway(mode, clampedDt);
 
@@ -3250,6 +3457,204 @@ export class HospitalSceneController {
     }
   };
 
+  /** v16.2: Trigger an expanding 3D shockwave ring on the floor */
+  public triggerShockwave(x: number, z: number, colorHex = 0x34d399): void {
+    if (!this.shockwaveGeo || this.shockwaveRings.length >= 8) return;
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.shockwaveGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, 0.09, z);
+    this.scene.add(mesh);
+    this.shockwaveRings.push({ mesh, age: 0, maxAge: 0.75 });
+  }
+
+  /** v16.2: Smoothly glide camera to focus an anomaly or room coordinate */
+  public focusPoint(x: number, z: number): void {
+    this.followGuestId = null;
+    this.desiredCamTarget.set(x, 0.8, z);
+    this.desiredCamPos.set(x + 2.4, 11.5, z + 9.2);
+    this.transitioningCam = true;
+  }
+
+  /** v16.2: Toggle smooth camera follow on a selected guest */
+  public setFollowGuest(guestId: string | null): void {
+    this.followGuestId = guestId;
+    if (guestId) this.transitioningCam = false;
+  }
+
+  /** v16.2: Sync atmospheric dust motes, shockwaves, 3D anomaly orbs, skill VFX & guest selection halo */
+  private syncV16_2Visuals(state: GameState, dt: number): void {
+    const v162 = state.v16_2;
+    const activeVenue = state.activeVenue ?? 'hospital';
+
+    // 1. Floating Dust Motes gentle drift
+    if (this.dustPoints) {
+      this.dustPoints.position.y = Math.sin(this.elapsed * 0.45) * 0.22;
+      this.dustPoints.rotation.y = this.elapsed * 0.015;
+    }
+
+    // 2. Expanding Shockwave Rings
+    for (let i = this.shockwaveRings.length - 1; i >= 0; i--) {
+      const sw = this.shockwaveRings[i];
+      sw.age += dt;
+      const t = sw.age / sw.maxAge;
+      if (t >= 1) {
+        this.scene.remove(sw.mesh);
+        (sw.mesh.material as THREE.Material).dispose();
+        this.shockwaveRings.splice(i, 1);
+      } else {
+        const sc = 1 + t * 4.2;
+        sw.mesh.scale.set(sc, sc, 1);
+        (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.75;
+      }
+    }
+
+    // 3. Director Skills Visual Feedback (Blackout Surge + Emergency Red Light & Fog Overdrive)
+    const blackoutOn = (v162?.skillActiveTimers?.power_surge ?? 0) > 0;
+    if (blackoutOn) {
+      const strobe = Math.sin(this.elapsed * 34) > 0.2 ? 0.14 : 1.08;
+      this.keyLight.intensity *= strobe;
+      this.corridorLight.intensity *= strobe;
+      if (this.emergencyRedLight) {
+        this.emergencyRedLight.intensity = 2.0 + Math.sin(this.elapsed * 7.5) * 1.1;
+      }
+    } else if (this.emergencyRedLight) {
+      this.emergencyRedLight.intensity = 0;
+    }
+
+    // 3.5 v16.3 Custom Scenario Studio (v11) Live 3D Atmosphere Color & Fog Sync
+    const activeScenario = getActiveCustomScenario(state);
+    const fogBoostFromScenario = activeScenario ? activeScenario.fogDensity * 0.045 : 0;
+    if (activeScenario) {
+      const mood = SCENARIO_MOOD_META[activeScenario.colorMood] ?? SCENARIO_MOOD_META.emerald;
+      _color.setHex(mood.hex);
+      this.corridorLight.color.lerp(_color, 0.18);
+    }
+    if ((v162?.skillActiveTimers?.fog_overdrive ?? 0) > 0 || fogBoostFromScenario > 0) {
+      const fogOn = (v162?.skillActiveTimers?.fog_overdrive ?? 0) > 0;
+      for (const f of this.fogSprites) {
+        const mat = f.mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.min(0.48, fogOn ? mat.opacity * 1.65 + 0.08 : mat.opacity + fogBoostFromScenario);
+      }
+    }
+
+    // 4. Sync 3D Phantom Anomaly Orbs in active venue
+    const activeAnomalies = (v162?.activeAnomalies ?? []).filter((a) => a.venueTheme === activeVenue);
+    const keepIds = new Set(activeAnomalies.map((a) => a.id));
+    for (const [id, grp] of this.anomalyMeshes.entries()) {
+      if (!keepIds.has(id)) {
+        disposeObjectTree(grp);
+        this.anomalyGroup.remove(grp);
+        this.anomalyMeshes.delete(id);
+      }
+    }
+    for (const an of activeAnomalies) {
+      let grp = this.anomalyMeshes.get(an.id);
+      if (!grp) {
+        const entry = getAnomalyEntry(an.kind);
+        const col = new THREE.Color(entry.accentHex);
+        grp = new THREE.Group();
+        grp.userData.anomalyId = an.id;
+
+        const core = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.26, 0),
+          new THREE.MeshStandardMaterial({
+            color: col,
+            emissive: col,
+            emissiveIntensity: 1.6,
+            roughness: 0.15,
+            metalness: 0.4,
+          }),
+        );
+        core.name = 'anomaly_core';
+        grp.add(core);
+
+        const halo = new THREE.Mesh(
+          new THREE.TorusGeometry(0.46, 0.03, 8, 24),
+          new THREE.MeshBasicMaterial({
+            color: col,
+            transparent: true,
+            opacity: 0.78,
+          }),
+        );
+        halo.name = 'anomaly_halo';
+        halo.rotation.x = Math.PI / 2;
+        grp.add(halo);
+
+        const floorPulse = new THREE.Mesh(
+          new THREE.RingGeometry(0.45, 0.68, 20),
+          new THREE.MeshBasicMaterial({
+            color: col,
+            transparent: true,
+            opacity: 0.45,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        floorPulse.rotation.x = -Math.PI / 2;
+        floorPulse.position.y = -1.12;
+        grp.add(floorPulse);
+
+        grp.position.set(an.x, 1.2, an.z);
+        this.anomalyGroup.add(grp);
+        this.anomalyMeshes.set(an.id, grp);
+      }
+      grp.position.set(an.x, 1.18 + Math.sin(this.elapsed * 3.2 + an.x) * 0.16, an.z);
+      const core = grp.getObjectByName('anomaly_core');
+      if (core) {
+        core.rotation.y = this.elapsed * 2.2;
+        core.rotation.x = this.elapsed * 1.1;
+      }
+      const halo = grp.getObjectByName('anomaly_halo');
+      if (halo) {
+        halo.rotation.z = -this.elapsed * 1.8;
+      }
+    }
+
+    // 5. Guest Selection Ring + Optional Smooth Follow Guest Camera
+    const selId = v162?.selectedGuestId ?? null;
+    if (this.emergencyRedLight) {
+      this.scene.remove(this.emergencyRedLight);
+      this.emergencyRedLight = null;
+    }
+    if (this.hoverHighlightRing) {
+      this.scene.remove(this.hoverHighlightRing);
+      this.hoverHighlightRing.geometry.dispose();
+      (this.hoverHighlightRing.material as THREE.Material).dispose();
+      this.hoverHighlightRing = null;
+    }
+    if (this.selectedGuestRing) {
+      const selRig = selId ? this.guestRigs.get(selId) : undefined;
+      if (selRig) {
+        this.selectedGuestRing.visible = true;
+        this.selectedGuestRing.position.set(selRig.root.position.x, 0.055, selRig.root.position.z);
+        const pulse = 1 + Math.sin(this.elapsed * 5.5) * 0.1;
+        this.selectedGuestRing.scale.set(pulse, pulse, 1);
+      } else {
+        this.selectedGuestRing.visible = false;
+      }
+    }
+
+    if (this.followGuestId) {
+      const followRig = this.guestRigs.get(this.followGuestId);
+      if (followRig) {
+        const fx = followRig.root.position.x;
+        const fz = followRig.root.position.z;
+        const alpha = 1 - Math.exp(-5.5 * dt);
+        this.controls.target.x = THREE.MathUtils.lerp(this.controls.target.x, fx, alpha);
+        this.controls.target.z = THREE.MathUtils.lerp(this.controls.target.z, fz, alpha);
+      } else {
+        this.followGuestId = null;
+      }
+    }
+  }
+
   /** Finite-coordinate fallback: a NaN/Infinity guest anchor must never park a mesh off the map. */
   private guestCoordX(x: number | undefined): number {
     return typeof x === 'number' && Number.isFinite(x) ? x : 0;
@@ -3261,10 +3666,12 @@ export class HospitalSceneController {
 
   /** Release a guest rig: umbrella mesh geo/mat first, then the rig's owned resources. */
   private disposeGuestRig(rig: GuestRig): void {
-    const umb = rig.root.getObjectByName('guest_rain_umbrella') as THREE.Mesh | undefined;
-    if (umb) {
-      umb.geometry.dispose();
-      (umb.material as THREE.Material).dispose();
+    for (const accName of ['guest_rain_umbrella', 'guest_v165_backpack', 'guest_v165_beam', 'guest_vip_crown', 'guest_streamer_ring', 'guest_psychic_orb']) {
+      const acc = rig.root.getObjectByName(accName) as THREE.Mesh | undefined;
+      if (acc) {
+        acc.geometry.dispose();
+        (acc.material as THREE.Material).dispose();
+      }
     }
     rig.dispose();
   }
@@ -3306,6 +3713,34 @@ export class HospitalSceneController {
       (ring.material as THREE.Material).dispose();
     }
     this.hotspotMeshes = [];
+
+    // v16.2: Dispose dust motes, shockwaves, anomaly orbs & guest selection halo
+    if (this.dustPoints) {
+      this.dustPoints.geometry.dispose();
+      (this.dustPoints.material as THREE.Material).dispose();
+      this.scene.remove(this.dustPoints);
+      this.dustPoints = null;
+    }
+    for (const sw of this.shockwaveRings) {
+      this.scene.remove(sw.mesh);
+      (sw.mesh.material as THREE.Material).dispose();
+    }
+    this.shockwaveRings = [];
+    if (this.shockwaveGeo) {
+      this.shockwaveGeo.dispose();
+      this.shockwaveGeo = null;
+    }
+    for (const grp of this.anomalyMeshes.values()) {
+      disposeObjectTree(grp);
+      this.anomalyGroup.remove(grp);
+    }
+    this.anomalyMeshes.clear();
+    if (this.selectedGuestRing) {
+      this.selectedGuestRing.geometry.dispose();
+      (this.selectedGuestRing.material as THREE.Material).dispose();
+      this.scene.remove(this.selectedGuestRing);
+      this.selectedGuestRing = null;
+    }
 
     // Ground fog plumes / billboard sprites (shared fog geometry released once)
     const fogSnapshot = [...this.fogSprites];

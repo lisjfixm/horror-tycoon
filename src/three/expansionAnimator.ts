@@ -6,6 +6,15 @@ import { buildSubwayWing } from './subwayWing';
 import { buildCruiseWing } from './cruiseWing';
 import { buildObservatoryWing } from './observatoryWing';
 import { buildAmusementWing } from './amusementWing';
+import { buildV16_3HeroProps, type V16_3HeroPropsRig } from './v16_3HeroProps';
+import { buildV16_4GrandProps, type V16_4GrandPropsRig } from './v16_4GrandProps';
+import { buildV16_5LivingCathedral, type V16_5LivingCathedralRig } from './v16_5LivingCathedral';
+import { buildV16_6LivingStage, type V16_6LivingStageRig } from './v16_6LivingStage';
+import { buildV16_7GrandConcourse, type V16_7GrandConcourseRig } from './v16_7GrandConcourse';
+import { buildV16_8NocturneArcade, type V16_8NocturneArcadeRig } from './v16_8NocturneArcade';
+import { buildV16_9GrandAtelierModels, type V16_9GrandAtelierRig } from './v16_9GrandAtelierModels';
+import { getShowtimeTierInfo } from '../game/v16_4Systems';
+import { computeBrandStarRating } from '../game/simulation';
 import { SCENARIO_MOOD_META, getActiveCustomScenario } from '../game/v11Systems';
 import { isMidnightActive } from '../game/simulation';
 import { MULTIPLEX_WINGS, getWingForVenue } from '../game/multiplexSystem';
@@ -49,6 +58,13 @@ export class ExpansionAndStaffAnimator {
   public readonly cruiseWing: ReturnType<typeof buildCruiseWing>;
   public readonly observatoryWing: ReturnType<typeof buildObservatoryWing>;
   public readonly amusementWing: ReturnType<typeof buildAmusementWing>;
+  private heroPropsV163: V16_3HeroPropsRig;
+  private grandPropsV164: V16_4GrandPropsRig;
+  private livingCathedralV165: V16_5LivingCathedralRig;
+  public readonly livingStageV166: V16_6LivingStageRig;
+  private grandConcourseV167: V16_7GrandConcourseRig;
+  private nocturneArcadeV168: V16_8NocturneArcadeRig;
+  private grandAtelierV169: V16_9GrandAtelierRig;
 
   /** AMU 程序化音效觸發回調（由 controller 接 App 的 SoundEngine） */
   public onSoundTrigger?: (kind: 'boat_knock' | 'baby_cries' | 'circus_chorus') => void;
@@ -69,6 +85,82 @@ export class ExpansionAndStaffAnimator {
     this.cruiseWing = buildCruiseWing(scene);
     this.observatoryWing = buildObservatoryWing(scene);
     this.amusementWing = buildAmusementWing(scene);
+    this.heroPropsV163 = buildV16_3HeroProps({
+      morgueRoot: expansionRig.venues.morgue.root,
+      manorRoot: expansionRig.venues.manor.root,
+      labRoot: expansionRig.venues.lab.root,
+      cinemaRoot: this.cinemaWing.root,
+      subwayRoot: this.subwayWing.root,
+      cruiseRoot: this.cruiseWing.root,
+      observatoryRoot: this.observatoryWing.root,
+      amusementRoot: this.amusementWing.root,
+    });
+    this.grandPropsV164 = buildV16_4GrandProps({
+      hospitalRoot: scene,
+      morgueRoot: expansionRig.venues.morgue.root,
+      manorRoot: expansionRig.venues.manor.root,
+      labRoot: expansionRig.venues.lab.root,
+      cinemaRoot: this.cinemaWing.root,
+      subwayRoot: this.subwayWing.root,
+      cruiseRoot: this.cruiseWing.root,
+      observatoryRoot: this.observatoryWing.root,
+      amusementRoot: this.amusementWing.root,
+    });
+    this.livingCathedralV165 = buildV16_5LivingCathedral({
+      hospitalRoot: scene,
+      morgueRoot: expansionRig.venues.morgue.root,
+      manorRoot: expansionRig.venues.manor.root,
+      labRoot: expansionRig.venues.lab.root,
+      cinemaRoot: this.cinemaWing.root,
+      subwayRoot: this.subwayWing.root,
+      cruiseRoot: this.cruiseWing.root,
+      observatoryRoot: this.observatoryWing.root,
+      amusementRoot: this.amusementWing.root,
+    });
+    this.livingStageV166 = buildV16_6LivingStage({
+      hospitalRoot: scene,
+      morgueRoot: expansionRig.venues.morgue.root,
+      manorRoot: expansionRig.venues.manor.root,
+      labRoot: expansionRig.venues.lab.root,
+      cinemaRoot: this.cinemaWing.root,
+      subwayRoot: this.subwayWing.root,
+      cruiseRoot: this.cruiseWing.root,
+      observatoryRoot: this.observatoryWing.root,
+      amusementRoot: this.amusementWing.root,
+    });
+    this.grandConcourseV167 = buildV16_7GrandConcourse({
+      hospitalRoot: scene,
+      morgueRoot: expansionRig.venues.morgue.root,
+      manorRoot: expansionRig.venues.manor.root,
+      labRoot: expansionRig.venues.lab.root,
+      cinemaRoot: this.cinemaWing.root,
+      subwayRoot: this.subwayWing.root,
+      cruiseRoot: this.cruiseWing.root,
+      observatoryRoot: this.observatoryWing.root,
+      amusementRoot: this.amusementWing.root,
+    });
+    this.nocturneArcadeV168 = buildV16_8NocturneArcade({
+      hospitalRoot: scene,
+      morgueRoot: expansionRig.venues.morgue.root,
+      manorRoot: expansionRig.venues.manor.root,
+      labRoot: expansionRig.venues.lab.root,
+      cinemaRoot: this.cinemaWing.root,
+      subwayRoot: this.subwayWing.root,
+      cruiseRoot: this.cruiseWing.root,
+      observatoryRoot: this.observatoryWing.root,
+      amusementRoot: this.amusementWing.root,
+    });
+    this.grandAtelierV169 = buildV16_9GrandAtelierModels({
+      hospitalRoot: scene,
+      morgueRoot: expansionRig.venues.morgue.root,
+      manorRoot: expansionRig.venues.manor.root,
+      labRoot: expansionRig.venues.lab.root,
+      cinemaRoot: this.cinemaWing.root,
+      subwayRoot: this.subwayWing.root,
+      cruiseRoot: this.cruiseWing.root,
+      observatoryRoot: this.observatoryWing.root,
+      amusementRoot: this.amusementWing.root,
+    });
 
     // v13.0 Cinema-Style 3-Wing Multiplex Gates (ONLY 3 main corridor doors off Hub Lobby north wall)
     for (const wing of MULTIPLEX_WINGS) {
@@ -205,29 +297,116 @@ export class ExpansionAndStaffAnimator {
 
   private createActorSilhouette(role: 'actor' | 'technician'): THREE.Group {
     const group = new THREE.Group();
-    const cloakColor = role === 'actor' ? 0x161b22 : 0x1f3a32;
-    const accentColor = role === 'actor' ? 0xf59e0b : 0x34d399;
+    const isActor = role === 'actor';
+    const baseColor = isActor ? 0x1b1116 : 0x16302a;
+    const accentColor = isActor ? 0xf59e0b : 0x34d399;
 
-    const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.24, 1.15, 10),
-      new THREE.MeshStandardMaterial({ color: cloakColor, roughness: 0.8 }),
+    // Legs
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x14191c, roughness: 0.85 });
+    const legGeo = new THREE.CapsuleGeometry(0.062, 0.36, 4, 8);
+    for (const lx of [-0.09, 0.09]) {
+      const leg = new THREE.Mesh(legGeo, legMat);
+      leg.position.set(lx, 0.3, 0);
+      group.add(leg);
+    }
+
+    // Torso / Tattered Cloak or Technician Vest
+    const torso = new THREE.Mesh(
+      new THREE.CylinderGeometry(isActor ? 0.16 : 0.18, isActor ? 0.28 : 0.2, 0.72, 10),
+      new THREE.MeshStandardMaterial({ color: baseColor, roughness: isActor ? 0.88 : 0.65 }),
     );
-    body.position.y = 0.65;
-    group.add(body);
+    torso.position.y = 0.82;
+    group.add(torso);
 
+    // Articulated arms
+    const armMat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.8 });
+    const armGeo = new THREE.CapsuleGeometry(0.048, 0.34, 4, 8);
+    const armL = new THREE.Mesh(armGeo, armMat);
+    armL.position.set(-0.23, 0.88, isActor ? 0.08 : 0);
+    armL.rotation.x = isActor ? -0.55 : -0.15;
+    group.add(armL);
+
+    // v16.6 Role-specific 3D accessories (Actor glowing phantom lantern vs Technician toolbox & radio antenna)
+    if (isActor) {
+      const lanternMat = new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 1.15,
+        roughness: 0.2,
+      });
+      const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), lanternMat);
+      lantern.position.set(0.24, 0.72, 0.22);
+      group.add(lantern);
+    } else {
+      const toolbox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.14, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.35 }),
+      );
+      toolbox.position.set(0.24, 0.56, 0.06);
+      group.add(toolbox);
+      const radioAnt = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.01, 0.01, 0.26, 6),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.9 }),
+      );
+      radioAnt.position.set(-0.14, 1.24, -0.06);
+      group.add(radioAnt);
+    }
+    const armR = new THREE.Mesh(armGeo, armMat);
+    armR.position.set(0.23, 0.88, isActor ? 0.08 : 0.04);
+    armR.rotation.x = isActor ? -0.55 : -0.3;
+    group.add(armR);
+
+    // Head + Role-specific Headgear & Gear
     const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.15, 10, 10),
-      new THREE.MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.7 }),
+      new THREE.SphereGeometry(0.142, 12, 10),
+      new THREE.MeshStandardMaterial({ color: isActor ? 0xdbe2df : 0xd6b49c, roughness: 0.6 }),
     );
-    head.position.y = 1.38;
+    head.position.y = 1.35;
     group.add(head);
+
+    if (isActor) {
+      // Horror actor: dark hood cowl + glowing eerie eyes
+      const hood = new THREE.Mesh(
+        new THREE.SphereGeometry(0.165, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65),
+        new THREE.MeshStandardMaterial({ color: 0x2a0f14, roughness: 0.9, side: THREE.DoubleSide }),
+      );
+      hood.position.set(0, 1.37, -0.02);
+      group.add(hood);
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf87171 });
+      const eyeGeo = new THREE.SphereGeometry(0.022, 6, 6);
+      for (const ex of [-0.048, 0.048]) {
+        const eye = new THREE.Mesh(eyeGeo, eyeMat);
+        eye.position.set(ex, 1.36, 0.13);
+        group.add(eye);
+      }
+    } else {
+      // Technician: yellow hard hat + reflective vest stripe + glowing repair toolbox
+      const hat = new THREE.Mesh(
+        new THREE.SphereGeometry(0.162, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.15 }),
+      );
+      hat.position.set(0, 1.39, 0);
+      group.add(hat);
+      const vestStripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.37, 0.06, 0.24),
+        new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.6 }),
+      );
+      vestStripe.position.set(0, 0.88, 0);
+      group.add(vestStripe);
+      const toolbox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.14, 0.28),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.4, metalness: 0.4 }),
+      );
+      toolbox.position.set(0.28, 0.54, 0.08);
+      group.add(toolbox);
+    }
 
     const badge = new THREE.Mesh(
       new THREE.SphereGeometry(0.055, 8, 8),
       new THREE.MeshBasicMaterial({ color: accentColor }),
     );
     badge.name = 'status_dot';
-    badge.position.set(0, 1.64, 0);
+    badge.position.set(0, 1.66, 0);
     group.add(badge);
 
     return group;
@@ -312,26 +491,39 @@ export class ExpansionAndStaffAnimator {
 
   private createEscortGuideMesh(): THREE.Group {
     const g = new THREE.Group();
+    // Velvet cinema usher jacket with gold trim & peaked cap
     const vest = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.19, 0.23, 1.12, 10),
-      new THREE.MeshStandardMaterial({ color: 0x1a2e28, roughness: 0.7 }),
+      new THREE.CylinderGeometry(0.18, 0.22, 1.08, 10),
+      new THREE.MeshStandardMaterial({ color: 0x16322b, roughness: 0.62, metalness: 0.1 }),
     );
-    vest.position.y = 0.65;
+    vest.position.y = 0.64;
     g.add(vest);
+    const goldTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.055, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xb45309, emissiveIntensity: 0.4, metalness: 0.6 }),
+    );
+    goldTrim.position.y = 1.06;
+    g.add(goldTrim);
     const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.15, 10, 10),
+      new THREE.SphereGeometry(0.145, 12, 10),
       new THREE.MeshStandardMaterial({ color: 0xd9b89c, roughness: 0.65 }),
     );
-    head.position.y = 1.38;
+    head.position.y = 1.36;
     g.add(head);
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.155, 0.09, 12),
+      new THREE.MeshStandardMaterial({ color: 0x0f1f1a, roughness: 0.45 }),
+    );
+    cap.position.y = 1.48;
+    g.add(cap);
     const baton = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.035, 0.035, 0.48, 8),
+      new THREE.CylinderGeometry(0.032, 0.032, 0.5, 8),
       new THREE.MeshBasicMaterial({ color: 0xfbbf24 }),
     );
     baton.position.set(0.28, 1.08, -0.18);
     baton.rotation.x = Math.PI / 4;
     g.add(baton);
-    const lantern = new THREE.PointLight(0xfbbf24, 3.2, 6, 1.6);
+    const lantern = new THREE.PointLight(0xfbbf24, 3.4, 6.5, 1.6);
     lantern.position.set(0.28, 1.25, -0.2);
     g.add(lantern);
     return g;
@@ -594,6 +786,14 @@ export class ExpansionAndStaffAnimator {
       this.escortGuideMesh.visible = false;
     }
 
+    // 2.8 v16.3 Animate 8 expansion venue articulated 3D hero props
+    this.heroPropsV163.update(finiteElapsed);
+    // 2.9 v16.6 Animate Living Stage props, street headlights/puddles & 3D Rift Boss
+    this.livingStageV166.update(finiteElapsed, state);
+    this.grandConcourseV167.update(finiteElapsed, state);
+    this.nocturneArcadeV168.update(finiteElapsed, state);
+    this.grandAtelierV169.update(finiteElapsed, state);
+
     // 3. #05 Sync 3D smoking incident markers in active venue
     const activeIncidents = (state.activeIncidents ?? []).filter((i) => i.venueTheme === activeVenue);
     this.activeIncidentIds.clear();
@@ -620,6 +820,13 @@ export class ExpansionAndStaffAnimator {
   }
 
   public dispose(): void {
+    this.heroPropsV163.dispose();
+    this.grandPropsV164.dispose();
+    this.livingCathedralV165.dispose();
+    this.livingStageV166.dispose();
+    this.grandConcourseV167.dispose();
+    this.nocturneArcadeV168.dispose();
+    this.grandAtelierV169.dispose();
     disposeSceneRoot(this.rootGroup, this.scene);
     disposeSceneRoot(this.cinemaWing.root, this.scene);
     disposeSceneRoot(this.subwayWing.root, this.scene);
